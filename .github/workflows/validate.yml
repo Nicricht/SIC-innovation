@@ -1,0 +1,16 @@
+name: Local checks
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --check console/SIC_Prueba_Consola.js && node --check extension/panel.js && node --check extension/worker.js && node --check extension/youtube.js
+      - run: node tests/core.test.cjs
+      - run: python -m py_compile bridge/sic_puente_v2.py

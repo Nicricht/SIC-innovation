@@ -52,3 +52,32 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m?.type!=='sic-version'||!s.tab?.url?.startsWith('https://innovacien.com/cursos/'))return;
   (async()=>{try{const r=await fetch('https://raw.githubusercontent.com/Nicricht/SIC-innovation/dev/sic-asistente/extension/manifest.json',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();reply({version:/^\d+\.\d+\.\d+$/.test(j.version)?j.version:null});}catch{reply({version:null});}})();return true;
 });
+
+
+// Inspect only the requesting Innovacien tab and its current committed player frames.
+function frameVideo(frames,courseUrl){
+ const top=frames.find(f=>f.frameId===0);
+ if(!top||top.url!==courseUrl)return {error:'CLASS_CHANGED'};
+ const ids=new Set();
+ for(const frame of frames){
+   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')continue;
+   try{
+     const u=new URL(frame.url);
+     if(u.protocol!=='https:'||!['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname))continue;
+     const match=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
+     if(match)ids.add(match[1]);
+   }catch{}
+ }
+ return {ids:[...ids]};
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ const tabId=source(s);
+ if(m?.type!=='sic-player-frames'||tabId===null||s.frameId!==0||m.url!==s.tab.url)return;
+ (async()=>{
+   try{
+     const frames=await chrome.webNavigation.getAllFrames({tabId});
+     reply(frameVideo(frames||[],m.url));
+   }catch{reply({error:'FRAME_ACCESS_UNAVAILABLE'});}
+ })();
+ return true;
+});

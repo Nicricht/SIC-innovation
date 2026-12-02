@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.9';
+  const VERSION='0.4.10';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -503,23 +503,34 @@ function directVideoIds(){
  return [...new Set(urls.filter(Boolean).map(C.videoId).filter(Boolean))];
 }
 async function detectVideo(){
- const current=id();if(!current)throw Error('No se conoce la clase actual.');
- if(cachedVideo?.classId===current)return cachedVideo.video;
+ const current=id(),page=location.href;
+ if(!current)throw Error('No se conoce la clase actual.');
  const wasCollapsed=!!showControl()&&!minimizeControl();
- const base=new Set(performance.getEntriesByType('resource').map(e=>e.name));
- let found=null;
+ let found=null,prior=null,stable=0,reason='sin reproductor';
  try{
-   if(wasCollapsed){click(showControl());await wait(700);check();}
-   for(let i=0;i<25;i++){
-     check();if(id()!==current)throw Error('Cambió la clase durante identificación del video.');
+   if(wasCollapsed){log('Abriendo reproductor para identificar su video…');click(showControl());await wait(700);check();}
+   for(let i=0;i<40;i++){
+     check();if(id()!==current||location.href!==page)throw Error('Cambió la clase durante identificación del video.');
+     const response=await chrome.runtime.sendMessage({type:'sic-player-frames',url:page});
+     check();
+     if(response?.error==='CLASS_CHANGED')throw Error('Cambió la clase durante identificación del video.');
+     if(response?.error==='FRAME_ACCESS_UNAVAILABLE')throw Error('Chrome no permitió consultar los marcos del reproductor.');
+     const frames=response?.ids||[];
      const direct=directVideoIds();
-     const fresh=performance.getEntriesByType('resource').map(e=>e.name).filter(u=>!base.has(u)&&/(?:youtube(?:-nocookie)?\.com\/embed\/|ytimg\.com\/vi(?:_webp)?\/)/i.test(u)).map(C.videoId).filter(Boolean);
-     const ids=[...new Set([...direct,...fresh])];
-     if(ids.length===1){found=ids[0];break;}
-     if(i===3&&ids.length===0)click(find('Reproducir video'));
-     await wait(400);
+     const ids=frames.length?frames:direct;
+     reason=ids.length>1?'varios identificadores':ids.length===1?'confirmando identificador':'sin reproductor identificable';
+     if(ids.length===1){
+       stable=prior===ids[0]?stable+1:1;
+       prior=ids[0];
+       if(stable>=3){
+         found=ids[0];log('Video identificado en '+(frames.length?'marco de YouTube':'reproductor visible')+'.');
+         break;
+       }
+     }else{stable=0;prior=null;}
+     if((i===3||i===12)&&ids.length===0)click(find('Reproducir video'));
+     await wait(500);
    }
-   if(!found)throw Error('No se identificó un video único para esta clase.');
+   if(!found)throw Error('No se identificó un video único para esta clase: '+reason+'.');
    cachedVideo={classId:current,video:found};
    return found;
  }finally{

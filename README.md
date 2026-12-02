@@ -44,3 +44,6 @@ Recupera el recorrido directo por scrollTop de contenedores desplazables usado e
 
 ### Corrección 0.4.7
 Minimiza automáticamente el reproductor después de activar accesibilidad y antes de abrir o recorrer Cuestionario. Comprueba que aparezca Mostrar/Maximizar/Expandir video para confirmar la acción y evita alternar un reproductor que ya estaba minimizado. Conserva un ID de video solo si se identificó inequívocamente en la clase actual. Si no se confirma la minimización, no la da por realizada. Pruebas sintéticas de transición, idempotencia y ausencia de respuesta; falta validación en Innovacien.
+
+### Corrección 0.4.8
+Con el video minimizado, reduce el tamaño de desplazamiento y separa las capturas visibles de las semánticas. El registro de preguntas completas persiste durante el recorrido y no depende de las ventanas que continúan en memoria. Permite solapamiento de una etiqueta larga única, exige cuatro alternativas distintas delimitadas por la siguiente pregunta consecutiva o el final, conserva conflictos en vez de sobrescribirlos y muestra números faltantes al detenerse. Pruebas sintéticas de pérdida de ventana, solapamiento único, conflicto y límites de pregunta. Pendiente validación real; no contiene material del curso.

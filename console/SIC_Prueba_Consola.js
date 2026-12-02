@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.7';
+  const VERSION='0.4.8';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -136,7 +136,7 @@ async function collapsePlayer({findMin,findShow,click,wait,check},attempts=3){
     const output=[];
     for(const value of labels){
       const t=String(value||'').trim(), n=norm(t);
-      if(!n||/^(?:flutter typography measurement|inicio|curso|cursos|mis cursos|clases|comentarios|cuestionario|volver al inicio|volver a las clases|minimizar panel|minimizar video|reproducir video|mostrar video|comenzar cuestionario|clase \d+|\d+\s+preguntas|\d+\.\s*(?:clase|tarea|actividad)\b|sic 2026\b)/i.test(n))continue;
+      if(!n||/^(?:flutter typography measurement|inicio|curso|cursos|mis cursos|clases|comentarios|cuestionario|volver al inicio|volver a las clases|minimizar panel|minimizar video|reproducir video|mostrar video|comenzar cuestionario|clase \d+|\d+\s+preguntas|sic 2026 - inteligencia artificial)$/.test(n)||/^\d+\.\s*(?:clase|tarea|actividad)\b/i.test(n))continue;
       if(/^¿tienes dudas o quieres compartir|^escribe aqui|^se el primero/i.test(n))continue;
       if(norm(output[output.length-1])!==n)output.push(t);
     }
@@ -150,7 +150,9 @@ async function collapsePlayer({findMin,findShow,click,wait,check},attempts=3){
     const contains=(x,y)=>x.some((_,i)=>i+y.length<=x.length&&y.every((v,j)=>x[i+j]===v));
     if(contains(aa,bb))return a;
     if(contains(bb,aa))return b;
-    for(let len=Math.min(a.length,b.length);len>=2;len--){
+    for(let len=Math.min(a.length,b.length);len>=1;len--){
+      const unique=x=>x.length>=20&&!/^\d/.test(x)&&aa.filter(v=>v===x).length===1&&bb.filter(v=>v===x).length===1;
+      if(len===1&&!unique(aa[aa.length-1])&&!unique(bb[bb.length-1]))continue;
       if(aa.slice(-len).every((v,i)=>v===bb[i]))return [...a,...b.slice(len)];
       if(bb.slice(-len).every((v,i)=>v===aa[i]))return [...b,...a.slice(len)];
     }
@@ -189,7 +191,54 @@ async function collapsePlayer({findMin,findShow,click,wait,check},attempts=3){
     return (p.quiz?10000000:0)+(p.height>100&&p.range>500?1000000:0)+(p.semantic?100000:0)+Math.min(p.range,90000);
   }
 
-  globalThis.SICCore={norm,parse,validate,context,videoId,captureLabels,mergeCapture,addCapture,questionsFromWindows,scrollRank};
+  
+  // Record only four distinct options bounded by the next numbered question or the end.
+  function headerAt(a,i){
+    const raw=String(a[i]||'').trim();
+    const m=raw.match(/^(\d{1,3})[.)\-]?\s+(.+)$/s);
+    if(m&&+m[1]>=1&&+m[1]<=100&&globalThis.SICRecovery.isQuestionText(m[2]))
+      return {n:+m[1],pregunta:m[2].replace(/\s+/g,' ').trim(),used:1};
+    if(/^\d{1,3}$/.test(raw)&&+raw>=1&&+raw<=100&&globalThis.SICRecovery.isQuestionText(a[i+1]))
+      return {n:+raw,pregunta:String(a[i+1]).replace(/\s+/g,' ').trim(),used:2};
+    return null;
+  }
+  function boundedQuestions(labels){
+    const a=captureLabels(labels), out=[];
+    let q=null;
+    const finish=boundary=>{
+      if(q&&q.opciones.length===4&&new Set(q.opciones.map(norm)).size===4&&(boundary==='end'||boundary===q.n+1))out.push(q);
+      q=null;
+    };
+    for(let i=0;i<a.length;i++){
+      const h=headerAt(a,i);
+      if(h){finish(h.n);q={n:h.n,pregunta:h.pregunta,opciones:[]};i+=h.used-1;continue;}
+      if(norm(a[i])==='enviar respuestas'){finish('end');continue;}
+      if(q&&norm(a[i])!==norm(q.pregunta)&&!q.opciones.some(o=>norm(o)===norm(a[i])))q.opciones.push(a[i]);
+    }
+    return out;
+  }
+  function newLedger(){return {windows:{visible:[],semantic:[]},questions:new Map()};}
+  function observeLedger(ledger,labels,source='visible'){
+    const windows=ledger.windows[source];
+    if(!windows)return;
+    addCapture(windows,labels);
+    for(const w of windows){
+      for(const q of boundedQuestions(w)){
+        if(!ledger.questions.has(q.n))ledger.questions.set(q.n,new Map());
+        const sig=JSON.stringify([norm(q.pregunta),...q.opciones.map(norm)]);
+        ledger.questions.get(q.n).set(sig,q);
+      }
+    }
+  }
+  function ledgerStatus(ledger){
+    const qs=[], conflicts=[];
+    for(const [n,choices] of ledger.questions){
+      if(choices.size===1)qs.push([...choices.values()][0]);else conflicts.push(n);
+    }
+    return {captured:ledger.questions.size,questions:qs.sort((a,b)=>a.n-b.n),conflicts:conflicts.sort((a,b)=>a-b)};
+  }
+
+  globalThis.SICCore={norm,parse,validate,context,videoId,captureLabels,mergeCapture,addCapture,questionsFromWindows,scrollRank,headerAt,boundedQuestions,newLedger,observeLedger,ledgerStatus};
 })();
 
 (()=>{
@@ -274,7 +323,12 @@ function deepHit(x,y){
 function ancestor(e){return e?.parentElement||e?.getRootNode()?.host||null;}
 function quizLabels(onlyVisible=false){
  const a=onlyVisible?live():nodes();
- return C.captureLabels(a.filter(e=>!e.closest?.('[aria-hidden=true]')&&label(e)).map(label));
+ return C.captureLabels(a.filter(e=>{
+   if(e.closest?.('[aria-hidden=true]')||!label(e))return false;
+   // A Flutter wrapper without its own accessible label can repeat the entire subtree.
+   if(!e.getAttribute('aria-label')&&e.querySelector('flt-semantics,[aria-label]'))return false;
+   return true;
+ }).map(label));
 }
 function wheelTarget(){
  const tab=live().find(e=>matches(e,'Cuestionario'));
@@ -308,7 +362,7 @@ async function scrollOne(dir,target,visit,done){
  const changed=()=>captureSignature()!==before;
  for(const p of scrollCandidates(target)){
    check();if(!p.e.isConnected)continue;
-   const e=p.e,step=p.semantic?Math.max(12,Math.min(40,e.scrollHeight-e.clientHeight)):Math.max(35,Math.min(140,Math.floor(e.clientHeight*.15)));
+   const e=p.e,step=p.semantic?Math.max(8,Math.min(25,e.scrollHeight-e.clientHeight)):Math.max(15,Math.min(55,Math.floor(e.clientHeight*.10)));
    e.scrollTop+=dir*step;
    await wait(300);check();await visit();check();
    if(done()||changed())return true;
@@ -320,7 +374,7 @@ async function scrollOne(dir,target,visit,done){
  const layers=[hit,a,...all('flt-glass-pane,flutter-view').filter(e=>rectContains(e.getBoundingClientRect(),x,y))];
  for(const e of [...new Set(layers.filter(Boolean))]){
    check();if(!e.isConnected)continue;
-   e.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaMode:0,deltaY:dir*110,clientX:x,clientY:y,view:window}));
+   e.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaMode:0,deltaY:dir*55,clientX:x,clientY:y,view:window}));
    await wait(350);check();await visit();check();
    if(done()||changed())return true;
  }
@@ -344,14 +398,14 @@ async function broadScan(visit,done){
  const progress=()=>quizLabels(false).map(C.norm).join('|')+'::'+captureSignature();
  for(const dir of [-1,1,-1,1]){
    let noMove=0;
-   for(let i=0;i<220;i++){
+   for(let i=0;i<420;i++){
      check();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');
      await visit();if(done())return true;
      const before=progress();let moved=false;
      for(const p of broadCandidates()){
        check();if(!p.isConnected)continue;
        const pos=p.scrollTop;
-       const step=Math.max(25,Math.min(180,Math.floor(p.clientHeight*.30)));
+       const step=Math.max(12,Math.min(65,Math.floor(p.clientHeight*.12)));
        p.scrollTop=pos+dir*step;
        await wait(350);check();await visit();if(done())return true;
        if(progress()!==before){moved=true;break;}
@@ -435,16 +489,17 @@ async function solve(qs,transcript){const answers=[];for(const q of qs){check();
 async function extract(expected){
  const countLabel=snap().find(s=>/^\d+\s+preguntas$/i.test(s));
  expected=expected||(countLabel?parseInt(countLabel):null);
- const windows=[];let end=false,last=-1;
- const qs=()=>C.questionsFromWindows(windows);
+ const ledger=C.newLedger();let end=false,last='';
+ const qs=()=>C.ledgerStatus(ledger).questions;
  const visit=()=>{
-   C.addCapture(windows,quizLabels(true));
-   C.addCapture(windows,quizLabels(false));
+   C.observeLedger(ledger,quizLabels(true),'visible');
+   C.observeLedger(ledger,quizLabels(false),'semantic');
    if(live().some(e=>matches(e,'Enviar respuestas')))end=true;
-   const n=qs().length;
-   if(n!==last){last=n;log('Extracción: '+n+(expected?'/'+expected:'')+' preguntas completas.');}
+   const status=C.ledgerStatus(ledger);
+   const message='Capturadas '+status.captured+(expected?'/'+expected:'')+' · verificadas '+status.questions.length+' · conflictos '+status.conflicts.length;
+   if(message!==last){last=message;log(message);}
  };
- const complete=()=>{const a=qs();return end&&C.validate(a,expected||Math.max(0,...a.map(q=>q.n)));};
+ const complete=()=>{const state=C.ledgerStatus(ledger),a=state.questions;return end&&!state.conflicts.length&&C.validate(a,expected||Math.max(0,...a.map(q=>q.n)));};
  visit();
  if(!complete()){log('Recorriendo contenedores de Flutter mediante desplazamiento directo…');await broadScan(visit,complete);}
  if(!complete())await scan(-1,visit,()=>false);
@@ -452,7 +507,7 @@ async function extract(expected){
  if(!complete())await scan(-1,visit,complete);
  if(!complete())await scan(1,visit,complete);
 
- if(!complete())throw Error('Extracción incompleta: '+qs().length+' preguntas completas; final visible: '+end+'.');
+ if(!complete()){const state=C.ledgerStatus(ledger);const total=expected||Math.max(0,...state.questions.map(q=>q.n),...state.conflicts);const seen=new Set(state.questions.map(q=>q.n));const missing=Array.from({length:total},(_,i)=>i+1).filter(n=>!seen.has(n));throw Error('Extracción incompleta: '+state.captured+' capturadas, '+state.questions.length+' verificadas; faltan '+(missing.join(', ')||'ninguna')+'; conflictos '+(state.conflicts.join(', ')||'ninguno')+'; final visible: '+end+'.');}
  return qs();
 }
 function checked(e){return e?.getAttribute('aria-checked')==='true'||e?.getAttribute('aria-selected')==='true'||e?.checked===true;}

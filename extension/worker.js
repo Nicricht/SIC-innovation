@@ -70,13 +70,37 @@ function frameVideo(frames,courseUrl){
  }
  return {ids:[...ids]};
 }
+// Some iframe players load the video after navigating to /embed/ without an ID.
+// Ask only those frames for the normal YouTube player title link, never private APIs.
+async function frameVideoWithUI(frames,courseUrl,tabId){
+ const result=frameVideo(frames,courseUrl);
+ if(result.error)return result;
+ const pending=frames.filter(frame=>{
+   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')return false;
+   try{const u=new URL(frame.url);return u.protocol==='https:'&&['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname)&&/^\/embed\/?$/.test(u.pathname);}catch{return false;}
+ });
+ if(!pending.length)return result;
+ const ids=new Set(result.ids);
+ let unresolved=0;
+ for(const frame of pending){
+   let r;
+   try{r=await chrome.tabs.sendMessage(tabId,{type:'sic-embed-id'},{frameId:frame.frameId});}catch{}
+   if(r?.url!==frame.url||!Array.isArray(r.ids)||!r.ids.length){unresolved++;continue;}
+   if(r.ids.some(id=>typeof id!=='string'||!/^[-\w]{11}$/.test(id))){unresolved++;continue;}
+   for(const id of r.ids)ids.add(id);
+ }
+ const latest=await chrome.webNavigation.getAllFrames({tabId});
+ if(!latest?.some(f=>f.frameId===0&&f.url===courseUrl))return {error:'CLASS_CHANGED'};
+ if(pending.some(f=>!latest.some(n=>n.frameId===f.frameId&&n.url===f.url&&(!f.documentId||n.documentId===f.documentId))))return {ids:[],unresolved:1};
+ return {ids:[...ids],unresolved};
+}
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
  const tabId=source(s);
  if(m?.type!=='sic-player-frames'||tabId===null||s.frameId!==0||m.url!==s.tab.url)return;
  (async()=>{
    try{
      const frames=await chrome.webNavigation.getAllFrames({tabId});
-     reply(frameVideo(frames||[],m.url));
+     reply(await frameVideoWithUI(frames||[],m.url,tabId));
    }catch{reply({error:'FRAME_ACCESS_UNAVAILABLE'});}
  })();
  return true;

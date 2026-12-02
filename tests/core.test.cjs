@@ -25,6 +25,11 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  assert.equal(conflict.length,0);
  assert.ok(code.includes("flt-semantics-scroll-overflow"));
  assert.ok(code.includes("captureSignature()!==before"));
+ assert.ok(c.scrollRank({height:200,range:1000,vertical:true,quiz:true,sidebar:false})>c.scrollRank({height:200,range:1200,vertical:true,quiz:false,sidebar:false}));
+ assert.equal(c.scrollRank({height:200,range:1000,vertical:true,quiz:false,sidebar:true}),-1);
+ assert.equal(c.scrollRank({height:200,range:1000,vertical:false,quiz:true}),-1);
+ assert.ok(code.includes("await broadScan(visit,complete)"));
+ assert.ok(!code.includes("desplaza lentamente el cuestionario"));
  const wrapped=[...c.parse(['1\n¿Pregunta de prueba\ncon salto de línea?','A','B','C','D','Enviar respuestas']).values()];
  assert.equal(c.validate(wrapped,1),true);
  assert.equal(wrapped[0].pregunta,'¿Pregunta de prueba con salto de línea?');

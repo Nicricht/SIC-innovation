@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.5';
+  const VERSION='0.4.6';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -166,7 +166,14 @@ async function stableLayout({read,wait,check},quiet=1000,max=12000){
     return [...result.values()].sort((a,b)=>a.n-b.n);
   }
 
-  globalThis.SICCore={norm,parse,validate,context,videoId,captureLabels,mergeCapture,addCapture,questionsFromWindows};
+  
+  function scrollRank(p){
+    if(!p||p.height<=35||p.range<=4||!p.vertical)return -1;
+    if(p.sidebar&&!p.quiz)return -1;
+    return (p.quiz?10000000:0)+(p.height>100&&p.range>500?1000000:0)+(p.semantic?100000:0)+Math.min(p.range,90000);
+  }
+
+  globalThis.SICCore={norm,parse,validate,context,videoId,captureLabels,mergeCapture,addCapture,questionsFromWindows,scrollRank};
 })();
 
 (()=>{
@@ -303,6 +310,50 @@ async function scrollOne(dir,target,visit,done){
  }
  return false;
 }
+
+// Restore the scrollTop traversal that worked on earlier course pages.
+// The candidate is not required to contain a possibly clipped semantic anchor.
+function broadCandidates(){
+ const sem=new Set(all('flt-semantics-scroll-overflow').map(e=>e.parentElement).filter(Boolean));
+ return [...new Set([...sem,...all('*')])].filter(e=>e!==host&&e.isConnected&&!host.contains(e)).map(e=>{
+   const labels=Array.from(e.querySelectorAll('flt-semantics,[aria-label]')).slice(0,150).map(label);
+   const quiz=labels.some(t=>R.numberedQuestion(t)||R.isQuestionText(t)||C.norm(t)==='enviar respuestas');
+   const sidebar=labels.some(t=>/^\d+\.\s*(?:clase|tarea|actividad)\b/i.test(C.norm(t)));
+   const range=e.scrollHeight-e.clientHeight;
+   const vertical=/auto|scroll/.test(getComputedStyle(e).overflowY)||sem.has(e);
+   return {e,rank:C.scrollRank({height:e.clientHeight,range,vertical,semantic:sem.has(e),quiz,sidebar})};
+ }).filter(x=>x.rank>=0).sort((a,b)=>b.rank-a.rank).slice(0,20).map(x=>x.e);
+}
+async function broadScan(visit,done){
+ const progress=()=>quizLabels(false).map(C.norm).join('|')+'::'+captureSignature();
+ for(const dir of [-1,1,-1,1]){
+   let noMove=0;
+   for(let i=0;i<220;i++){
+     check();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');
+     await visit();if(done())return true;
+     const before=progress();let moved=false;
+     for(const p of broadCandidates()){
+       check();if(!p.isConnected)continue;
+       const pos=p.scrollTop;
+       const step=Math.max(25,Math.min(180,Math.floor(p.clientHeight*.30)));
+       p.scrollTop=pos+dir*step;
+       await wait(350);check();await visit();if(done())return true;
+       if(progress()!==before){moved=true;break;}
+       // Real scroll offsets can move while the semantic tree waits to refresh.
+       if(p.isConnected&&p.scrollTop!==pos){
+         await wait(250);check();await visit();if(done())return true;
+         if(progress()!==before){moved=true;break;}
+         // Continue the same container on the next pass even if one viewport has identical labels.
+         moved=true;
+       }
+     }
+     noMove=moved?0:noMove+1;
+     if(noMove>=3)break;
+   }
+ }
+ return done();
+}
+
 async function scan(dir,visit,done){
  let stalls=0;
  for(let step=0;step<180;step++){
@@ -362,19 +413,12 @@ async function extract(expected){
  };
  const complete=()=>{const a=qs();return end&&C.validate(a,expected||Math.max(0,...a.map(q=>q.n)));};
  visit();
+ if(!complete()){log('Recorriendo contenedores de Flutter mediante desplazamiento directo…');await broadScan(visit,complete);}
  if(!complete())await scan(-1,visit,()=>false);
  if(!complete())await scan(1,visit,complete);
  if(!complete())await scan(-1,visit,complete);
  if(!complete())await scan(1,visit,complete);
- // If the browser ignores synthetic scrolling, retain the capture and observe ordinary user scrolling.
- // This is a fallback, not a claim of fully automatic operation.
- if(!complete()){
-   log('Desplazamiento automático sin avance suficiente. Captura activa: desplaza lentamente el cuestionario hasta Enviar respuestas, sin pulsarlo.');
-   for(let i=0;i<360&&!complete();i++){
-     check();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');
-     await wait(500);check();visit();
-   }
- }
+
  if(!complete())throw Error('Extracción incompleta: '+qs().length+' preguntas completas; final visible: '+end+'.');
  return qs();
 }

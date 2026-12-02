@@ -15,18 +15,25 @@ assert.equal(T.inspect(rows,120).complete,true);
 assert.equal(T.inspect(rows,300).complete,false);
 assert.equal(T.inspect(rows,NaN).complete,false);
 assert.equal(T.inspect(rows.slice(1),120).complete,false);
+const embedListeners=[];
+ const embedCtx=vm.createContext({URL,location:{href:'https://www.youtube.com/embed/?autoplay=1'},document:{querySelectorAll:()=>[{href:'https://www.youtube.com/watch?v=abcdefghijk'},{href:'https://evil.example/watch?v=zzzzzzzzzzz'}]},chrome:{runtime:{id:'test-extension',onMessage:{addListener:f=>embedListeners.push(f)}}}});
+ vm.runInContext(fs.readFileSync('extension/transcript-core.js','utf8'),embedCtx);
+ vm.runInContext(fs.readFileSync('extension/youtube.js','utf8'),embedCtx);
+ let embedReply;embedListeners[0]({type:'sic-embed-id'},{id:'test-extension'},r=>{embedReply=r;});
+ assert.equal(embedReply.ids.join(','),'abcdefghijk');
 const worker=fs.readFileSync('extension/worker.js','utf8');
 const manifest=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));
-assert.equal(manifest.version,'0.4.10');
+assert.equal(manifest.version,'0.4.11');
+assert.ok(manifest.content_scripts.some(x=>x.all_frames&&x.matches.includes('https://www.youtube.com/embed/*')));
 assert.ok(manifest.permissions.includes('webNavigation'));
 assert.ok(manifest.content_scripts.some(x=>x.js.join(',')==='transcript-core.js,youtube.js'));
 (async()=>{
  const listeners=[],closed=[],created=[],sent=[],queried=[];
- let wrong=false;
+ let wrong=false, embedIds=['abcdefghijk'];
  let frames=[{frameId:0,url:'https://innovacien.com/cursos/test'},{frameId:2,url:'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1'},{frameId:3,url:'https://example.org/embed/zzzzzzzzzzz'}];
  const chrome={webNavigation:{getAllFrames:async args=>{queried.push(args.tabId);return frames;}},runtime:{id:'test-extension',onMessage:{addListener:f=>listeners.push(f)}},tabs:{
    create:async x=>{created.push(x);return {id:77};},update:async()=>{},remove:async id=>{closed.push(id);},
-   sendMessage:async(id,m)=>{sent.push({id,m});return {videoId:wrong?'zzzzzzzzzzz':m.id,text:line.repeat(6),segments:7,duration:120,firstSec:0,lastSec:115};},
+   sendMessage:async(id,m,opts)=>{if(m.type==='sic-embed-id'){assert.equal(id,42);assert.equal(opts.frameId,2);return {url:frames.find(f=>f.frameId===2).url,ids:embedIds};}sent.push({id,m});return {videoId:wrong?'zzzzzzzzzzz':m.id,text:line.repeat(6),segments:7,duration:120,firstSec:0,lastSec:115};},
    onRemoved:{addListener:()=>{}}
  }};
  vm.runInContext(worker,vm.createContext({chrome,URL,AbortSignal,setTimeout:f=>{f();}}));
@@ -37,6 +44,13 @@ assert.ok(manifest.content_scripts.some(x=>x.js.join(',')==='transcript-core.js,
  assert.equal(result.ids.join(','),'abcdefghijk');
  assert.equal(queried.join(','),'42');
  assert.equal(frameHandler(req,{...sender,frameId:3},()=>{}),undefined);
+ frames[1].url='https://www.youtube.com/embed/?autoplay=1';
+ const dynamic=await new Promise(resolve=>frameHandler(req,sender,resolve));
+ assert.equal(dynamic.ids.join(','),'abcdefghijk');
+ assert.equal(dynamic.unresolved,0);
+ embedIds=[];const pending=await new Promise(resolve=>frameHandler(req,sender,resolve));assert.equal(pending.unresolved,1);assert.equal(pending.ids.length,0);
+ embedIds=['abcdefghijk','zzzzzzzzzzz'];const conflict=await new Promise(resolve=>frameHandler(req,sender,resolve));assert.equal(conflict.ids.length,2);
+ frames[1].url='https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1';
  frames.push({frameId:4,url:'https://www.youtube.com/embed/zzzzzzzzzzz'});
  const ambiguous=await new Promise(resolve=>frameHandler(req,sender,resolve));
  assert.equal(ambiguous.ids.length,2);

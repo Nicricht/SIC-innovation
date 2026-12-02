@@ -23,3 +23,6 @@ No guardar claves, preguntas, respuestas, transcripciones, datos de estudiantes 
 - Diagnóstico descarga JSON local con etapa, código y contadores, no contenidos ni identificadores. El botón Versión consulta solo metadatos del manifiesto de esta rama y ofrece el repositorio; no ejecuta ni instala código remoto. Chrome exige recargar/actualizar la extensión local explícitamente cuando cambia el paquete.
 - La selección se detiene si una alternativa coincide con otra pregunta. Esto reduce el riesgo de clics ambiguos, pero no soluciona la falta de indicadores fiables de Flutter. No se ha probado un recorrido de extremo a extremo.
 - Ejecutar además `node tests/recovery.test.cjs`. Los tests son de lógica pura y verificaciones estáticas, no una reproducción real de Flutter.
+
+### Corrección 0.4.1
+Se activa el placeholder de accesibilidad de Flutter aunque se encuentre fuera del viewport y se espera a que aparezcan controles reales. Se reintenta abrir Cuestionario y comenzar únicamente hasta detectar preguntas o un resultado. Se conservan los checkpoints 0.4.0, incluido un envío incierto. Prueba sintética de activación incluida; pendiente validación real.

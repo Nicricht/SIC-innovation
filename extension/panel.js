@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.0';
+  const VERSION='0.4.1';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION']);
   function compareVersion(a,b){
@@ -28,14 +28,26 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||c.version!==VERSION||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
   function canResume(c){return !!c&&c.dry&&c.active&&!c.uncertain&&c.resumes<1&&['opening','extracting'].includes(c.stage);}
   function canSubmit(c){return !c||(!c.uncertain&&c.stage!=='submit-pending');}
   function event(stage,code='OK',count=0){return {at:new Date().toISOString(),stage:stages.has(stage)?stage:'error',code:codes.has(code)?code:'UNKNOWN',count:Number.isInteger(count)?Math.min(100,Math.max(0,count)):0};}
-  globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event};
+  
+// Flutter's accessibility placeholder can intentionally be positioned off-screen.
+async function enableSemantics({hasControls,placeholders,wait,check},limit=32){
+  for(let i=0;i<limit;i++){
+    check();
+    if(hasControls())return true;
+    if(i%4===0)for(const el of placeholders()){if(el?.isConnected!==false&&typeof el?.click==='function'){try{el.click();}catch{}}}
+    await wait(250);
+  }
+  return !!hasControls();
+}
+
+  globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics};
 })();
 
 // SIC: versión de desarrollo para extensión Chrome.
@@ -73,7 +85,7 @@
 (()=>{
 'use strict';
 if(document.querySelector('#sic-extension-panel'))return;
-if(document.querySelector('#sic-local-panel')) { console.warn('Desactiva la extensión SIC y recarga antes de ejecutar esta prueba.'); return; }
+if(document.querySelector('#sic-local-panel')||document.querySelector('#sic-console-panel')) { console.warn('Desactiva la extensión SIC y recarga antes de ejecutar esta prueba.'); return; }
 const C=globalThis.SICCore, wait=ms=>new Promise(r=>setTimeout(r,ms));
 let running=false, stopped=false, sessionCalls=0, controller=null, expectedCount=null, pendingTranscript=null;
 const R=globalThis.SICRecovery, events=[];let stage='idle', resumes=0, uncertain=false, lastCode='OK';
@@ -111,20 +123,41 @@ function label(e){return (e.getAttribute('aria-label')||e.innerText||e.textConte
 function nodes(){return all('flt-semantics,[aria-label],[role=tab],button').filter(e=>e!==host&&!host.contains(e));}
 function visible(e){const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;}
 function matches(e,t){let v=C.norm(label(e)),n=C.norm(t);return v===n||v===n+' '+n;}
-function find(t){return nodes().find(e=>matches(e,t)&&visible(e))||nodes().find(e=>matches(e,t));}
+function find(t){const a=nodes().filter(e=>matches(e,t)&&e.isConnected&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled);return a.find(e=>visible(e)&&e.getAttribute('role')==='tab')||a.find(e=>visible(e)&&!a.some(x=>x!==e&&e.contains(x)))||a.find(visible)||a.find(e=>e.tagName?.toLowerCase()==='flt-semantics'||e.getAttribute('role')==='tab')||a[0];}
 function live(){return nodes().filter(visible);}
 function snap(){let prev='';return live().map(label).filter(t=>{const n=C.norm(t);if(!n||n===prev)return false;prev=n;return true;});}
 function question(t){return /^\d{1,3}\s*[.)\-]?\s+.+\?/s.test(t);}
 function quizReady(){const a=snap();return a.some(question)||a.some((t,i)=>/^\d{1,3}$/.test(t)&&/\?/.test(a[i+1]||''));}
 async function until(fn,ms=6000){for(let i=0;i<ms/250;i++){check();const a=fn();if(a)return a;await wait(250);}return null;}
-function click(e){if(!e||!visible(e))return false;e.click();return true;}
+function click(e){if(!e||!e.isConnected||e.getAttribute('aria-disabled')==='true'||e.disabled)return false;if(!visible(e)&&e.tagName?.toLowerCase()!=='flt-semantics'&&e.getAttribute('role')!=='tab')return false;try{e.click();return true;}catch{return false;}}
 function paneles(){return all('*').filter(e=>{try{return e!==host&&e.clientHeight>35&&e.scrollHeight>e.clientHeight+5&&(/auto|scroll/.test(getComputedStyle(e).overflowY)||e.tagName==='FLT-SEMANTICS');}catch{return false;}}).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));}
 function wheelTarget(){const a=live().find(e=>question(label(e)))||find('Enviar respuestas')||live().find(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||''))||find('Comenzar cuestionario')||find('Cuestionario');if(!a)return null;const r=a.getBoundingClientRect();const x=Math.max(5,Math.min(innerWidth-5,r.left+r.width/2));const y=Math.max(5,Math.min(innerHeight-5,r.top+r.height/2));return {a,e:document.elementFromPoint(x,y),x,y};}
 async function scan(dir,visit,done){let stalls=0;for(let step=0;step<260;step++){check();await visit();if(done())return;const before=snap().join('|');let moved=false;const target=wheelTarget();const panels=paneles().sort((a,b)=>Number(b.contains(target?.a))-Number(a.contains(target?.a)));for(const p of panels){const pos=p.scrollTop;p.scrollTop+=dir*Math.max(30,Math.floor(p.clientHeight*.18));await wait(200);await visit();if(done())return;if(pos!==p.scrollTop){moved=true;if(target&&p.contains(target.a))break;}}
 if(!moved&&target){const {a,e,x,y}=target;(e||a).dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaY:dir*150,clientX:x,clientY:y}));await wait(350);await visit();}
 if(done())return;const after=snap().join('|');stalls=before===after?stalls+1:0;if(stalls>=7)return;}}
-async function startQuiz(){log('Abriendo pestaña Cuestionario…');if(!nodes().some(e=>matches(e,'Cuestionario'))){const p=all('flt-semantics-placeholder').find(visible);if(p)click(p);await until(()=>find('Cuestionario'));}if(!quizReady()&&!find('Comenzar cuestionario')){const tab=find('Cuestionario');if(!click(tab))throw Error('Pestaña Cuestionario no accesible.');await until(()=>quizReady()||find('Comenzar cuestionario')||result(),9000);}
-if(result())return 'completed';const count=snap().find(s=>/^\d+\s+preguntas$/i.test(s));if(count)expectedCount=parseInt(count);if(quizReady())return 'ready';const b=await until(()=>find('Comenzar cuestionario'),5000);if(!click(b))throw Error('No apareció Comenzar cuestionario.');if(!await until(quizReady,9000))throw Error('El cuestionario no mostró preguntas reales. No se enviará nada.');return 'ready';}
+async function startQuiz(){
+ log('Activando accesibilidad de Flutter…');
+ const ready=await R.enableSemantics({hasControls:()=>!!(find('Cuestionario')||find('Comenzar cuestionario')||quizReady()||result()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
+ if(!ready){lastCode='EXTRACTION';throw Error('Flutter no expuso controles accesibles. Abre la pestaña Cuestionario manualmente y pulsa Iniciar; no se enviará nada.');}
+ log('Abriendo pestaña Cuestionario…');
+ const contentReady=()=>quizReady()||!!find('Comenzar cuestionario')||!!result();
+ if(!contentReady()){
+   for(let i=0;i<3&&!contentReady();i++){
+     check();const tab=find('Cuestionario');
+     if(tab)click(tab);
+     await until(contentReady,3000);
+   }
+ }
+ if(result())return 'completed';
+ const count=snap().find(s=>/^\d+\s+preguntas$/i.test(s));if(count)expectedCount=parseInt(count);
+ if(quizReady())return 'ready';
+ for(let i=0;i<3;i++){
+   check();const b=await until(()=>find('Comenzar cuestionario'),2500);
+   if(!b)break;
+   click(b);if(await until(quizReady,3500))return 'ready';
+ }
+ throw Error('No aparecieron preguntas reales en Cuestionario. No se enviará nada.');
+}
 const id=()=>new URLSearchParams(location.search).get('claseId');
 function result(){return snap().join('\n').match(/resultado\s*:\s*(\d+)\s*\/\s*(\d+)/i);}
 function currentNumber(){const t=snap().find(x=>/^clase\s+\d+$/i.test(x));return t?+t.match(/\d+/)[0]:null;}

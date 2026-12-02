@@ -26,3 +26,6 @@ No guardar claves, preguntas, respuestas, transcripciones, datos de estudiantes 
 
 ### Corrección 0.4.1
 Se activa el placeholder de accesibilidad de Flutter aunque se encuentre fuera del viewport y se espera a que aparezcan controles reales. Se reintenta abrir Cuestionario y comenzar únicamente hasta detectar preguntas o un resultado. Se conservan los checkpoints 0.4.0, incluido un envío incierto. Prueba sintética de activación incluida; pendiente validación real.
+
+### Corrección 0.4.2
+La detección de cuestionario rechaza el cuadro de comentarios visible y requiere encabezados numerados con señales adicionales de alternativas o envío. Si no se confirma la apertura, se detiene antes de recorrer la página. Los candidatos de desplazamiento deben intersectar la posición de una pregunta o control del cuestionario: se excluye el panel lateral de clases. Pruebas sintéticas de regresión para comentarios, clases laterales y geometría. Todavía no validado en Flutter real.

@@ -4,7 +4,7 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const code=fs.readFileSync(path,'utf8'), ctx=vm.createContext({Date,URL});
  vm.runInContext(code.slice(0,code.indexOf('})();')+5),ctx);
  const r=ctx.SICRecovery;
- assert.equal(r.VERSION,'0.4.1');
+ assert.equal(r.VERSION,'0.4.2');
  assert.equal(r.compareVersion('0.10.0','0.4.0'),1);
  assert.equal(r.compareVersion('0.4.0','0.4.0'),0);
  assert.equal(r.compareVersion('bad','0.4.0'),null);
@@ -33,6 +33,16 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const enabled=await r.enableSemantics({hasControls:()=>clicks>0,placeholders:()=>[{isConnected:true,click(){clicks++;}}],wait:async()=>{waits++;},check:()=>{}},8);
  assert.equal(enabled,true);assert.equal(clicks,1);assert.equal(waits,1);
  assert.equal(await r.enableSemantics({hasControls:()=>false,placeholders:()=>[],wait:async()=>{},check:()=>{}},3),false);
+ assert.equal(r.quizSignal(['19. Clase 17','20. Clase 18','21. Clase 19','Comentarios','Cuestionario','¿Tienes dudas o quieres compartir tu experiencia? Escribe aquí ...'],true,false,false),false);
+ assert.equal(r.quizSignal(['21','¿Tienes dudas o quieres compartir tu experiencia?'],false,true,false),false);
+ assert.equal(r.quizSignal(['19. Clase 17','Cuestionario','Comentarios'],false,false,false),false);
+ assert.equal(r.quizSignal(['1. ¿Qué es una variable?','A','B','C','D'],false,true,false),true);
+ assert.equal(r.quizSignal(['1','¿Qué es una variable?','A','B','C','D'],false,false,true),true);
+ assert.equal(r.quizSignal(['1. ¿Qué es una variable?','2. ¿Qué es un modelo?'],false,false,false),true);
+ assert.equal(r.quizSignal(['1. ¿Qué es una variable?'],true,true,true),false);
+ const anchor={left:940,right:1200,top:450,bottom:520,width:260,height:70};
+ assert.equal(r.overlapsQuiz({left:0,right:350,top:200,bottom:900,width:350,height:700},anchor),false);
+ assert.equal(r.overlapsQuiz({left:900,right:1250,top:300,bottom:800,width:350,height:500},anchor),true);
  const e=r.event('private course title','private API error',500);
  assert.equal(e.stage,'error');assert.equal(e.code,'UNKNOWN');assert.equal(e.count,100);
  assert.ok(code.includes("if(!saved()?.uncertain)"));

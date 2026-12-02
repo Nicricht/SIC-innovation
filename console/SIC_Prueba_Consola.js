@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.1';
+  const VERSION='0.4.2';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -47,7 +47,28 @@ async function enableSemantics({hasControls,placeholders,wait,check},limit=32){
   return !!hasControls();
 }
 
-  globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics};
+  
+function isQuestionText(raw){
+ const t=String(raw||'').trim();
+ return t.length>=6&&t.length<1800&&!/[\r\n]/.test(t)&&/\?$/.test(t)&&!/^(?:clase|tarea|actividad|comentarios|cuestionario|mis cursos|volver|resultado|¿tienes dudas o quieres compartir)/i.test(t);
+}
+function numberedQuestion(raw){
+ const m=String(raw||'').trim().match(/^(\d{1,3})[.)\-]?\s+(.+)$/);
+ return !!m&&+m[1]>=1&&+m[1]<=100&&isQuestionText(m[2]);
+}
+function quizSignal(labels,hasComment,hasRadio,hasSend){
+ if(hasComment)return false;
+ const a=labels.map(x=>String(x||'').trim()).filter(Boolean);
+ const headings=a.filter((s,i)=>numberedQuestion(s)||(/^\d{1,3}$/.test(s)&&+s>=1&&+s<=100&&isQuestionText(a[i+1])));
+ return headings.length>0&&(hasRadio||hasSend||headings.length>=2);
+}
+function overlapsQuiz(panel,anchor){
+ if(!panel||!anchor||panel.width<30||panel.height<30||anchor.width<=0||anchor.height<=0)return false;
+ const x=anchor.left+anchor.width/2;
+ return x>=panel.left&&x<=panel.right&&panel.bottom>anchor.top&&panel.top<anchor.bottom;
+}
+
+ globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics,isQuestionText,numberedQuestion,quizSignal,overlapsQuiz};
 })();
 
 // SIC: prueba directa en F12. No requiere extensión.
@@ -120,13 +141,16 @@ function matches(e,t){let v=C.norm(label(e)),n=C.norm(t);return v===n||v===n+' '
 function find(t){const a=nodes().filter(e=>matches(e,t)&&e.isConnected&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled);return a.find(e=>visible(e)&&e.getAttribute('role')==='tab')||a.find(e=>visible(e)&&!a.some(x=>x!==e&&e.contains(x)))||a.find(visible)||a.find(e=>e.tagName?.toLowerCase()==='flt-semantics'||e.getAttribute('role')==='tab')||a[0];}
 function live(){return nodes().filter(visible);}
 function snap(){let prev='';return live().map(label).filter(t=>{const n=C.norm(t);if(!n||n===prev)return false;prev=n;return true;});}
-function question(t){return /^\d{1,3}\s*[.)\-]?\s+.+\?/s.test(t);}
-function quizReady(){const a=snap();return a.some(question)||a.some((t,i)=>/^\d{1,3}$/.test(t)&&/\?/.test(a[i+1]||''));}
+function question(t){return R.numberedQuestion(t);}
+function commentsOpen(){return all('textarea,[role=textbox],input,[contenteditable=true]').some(e=>visible(e)&&/tienes dudas o quieres compartir|escribe aqui/i.test(C.norm((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('placeholder')||'')+' '+(e.innerText||''))));}
+function visibleFind(t){return live().find(e=>matches(e,t)&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled);}
+function quizReady(){const a=snap();const radio=live().some(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked')||e.matches('input[type=radio]'));return R.quizSignal(a,commentsOpen(),radio,!!visibleFind('Enviar respuestas'));}
+
 async function until(fn,ms=6000){for(let i=0;i<ms/250;i++){check();const a=fn();if(a)return a;await wait(250);}return null;}
 function click(e){if(!e||!e.isConnected||e.getAttribute('aria-disabled')==='true'||e.disabled)return false;if(!visible(e)&&e.tagName?.toLowerCase()!=='flt-semantics'&&e.getAttribute('role')!=='tab')return false;try{e.click();return true;}catch{return false;}}
 function paneles(){return all('*').filter(e=>{try{return e!==host&&e.clientHeight>35&&e.scrollHeight>e.clientHeight+5&&(/auto|scroll/.test(getComputedStyle(e).overflowY)||e.tagName==='FLT-SEMANTICS');}catch{return false;}}).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));}
-function wheelTarget(){const a=live().find(e=>question(label(e)))||find('Enviar respuestas')||live().find(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||''))||find('Comenzar cuestionario')||find('Cuestionario');if(!a)return null;const r=a.getBoundingClientRect();const x=Math.max(5,Math.min(innerWidth-5,r.left+r.width/2));const y=Math.max(5,Math.min(innerHeight-5,r.top+r.height/2));return {a,e:document.elementFromPoint(x,y),x,y};}
-async function scan(dir,visit,done){let stalls=0;for(let step=0;step<260;step++){check();await visit();if(done())return;const before=snap().join('|');let moved=false;const target=wheelTarget();const panels=paneles().sort((a,b)=>Number(b.contains(target?.a))-Number(a.contains(target?.a)));for(const p of panels){const pos=p.scrollTop;p.scrollTop+=dir*Math.max(30,Math.floor(p.clientHeight*.18));await wait(200);await visit();if(done())return;if(pos!==p.scrollTop){moved=true;if(target&&p.contains(target.a))break;}}
+function wheelTarget(){const a=live().find(e=>question(label(e)))||visibleFind('Enviar respuestas')||live().find(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked'))||live().find(e=>/^\d{1,3}$/.test(label(e)))||visibleFind('Comenzar cuestionario');if(!a)return null;const r=a.getBoundingClientRect();const x=Math.max(5,Math.min(innerWidth-5,r.left+r.width/2));const y=Math.max(5,Math.min(innerHeight-5,r.top+r.height/2));return {a,e:document.elementFromPoint(x,y),x,y};}
+async function scan(dir,visit,done){let stalls=0;for(let step=0;step<260;step++){check();await visit();if(done())return;const before=snap().join('|');let moved=false;const target=wheelTarget();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');const ar=target?.a?.getBoundingClientRect();const panels=paneles().filter(p=>R.overlapsQuiz(p.getBoundingClientRect(),ar)).sort((a,b)=>Number(b.contains(target?.a))-Number(a.contains(target?.a))||a.clientHeight-b.clientHeight);for(const p of panels){const pos=p.scrollTop;p.scrollTop+=dir*Math.max(30,Math.floor(p.clientHeight*.18));await wait(200);await visit();if(done())return;if(pos!==p.scrollTop){moved=true;if(target&&p.contains(target.a))break;}}
 if(!moved&&target){const {a,e,x,y}=target;(e||a).dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaY:dir*150,clientX:x,clientY:y}));await wait(350);await visit();}
 if(done())return;const after=snap().join('|');stalls=before===after?stalls+1:0;if(stalls>=7)return;}}
 async function startQuiz(){
@@ -134,7 +158,7 @@ async function startQuiz(){
  const ready=await R.enableSemantics({hasControls:()=>!!(find('Cuestionario')||find('Comenzar cuestionario')||quizReady()||result()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
  if(!ready){lastCode='EXTRACTION';throw Error('Flutter no expuso controles accesibles. Abre la pestaña Cuestionario manualmente y pulsa Iniciar; no se enviará nada.');}
  log('Abriendo pestaña Cuestionario…');
- const contentReady=()=>quizReady()||!!find('Comenzar cuestionario')||!!result();
+ const contentReady=()=>!commentsOpen()&&(quizReady()||!!visibleFind('Comenzar cuestionario')||!!result());
  if(!contentReady()){
    for(let i=0;i<3&&!contentReady();i++){
      check();const tab=find('Cuestionario');
@@ -142,11 +166,12 @@ async function startQuiz(){
      await until(contentReady,3000);
    }
  }
+ if(!contentReady())throw Error('Cuestionario no abierto: sigue en Comentarios o no se ven controles. Abre Cuestionario manualmente y pulsa Iniciar.');
  if(result())return 'completed';
  const count=snap().find(s=>/^\d+\s+preguntas$/i.test(s));if(count)expectedCount=parseInt(count);
  if(quizReady())return 'ready';
  for(let i=0;i<3;i++){
-   check();const b=await until(()=>find('Comenzar cuestionario'),2500);
+   check();const b=await until(()=>visibleFind('Comenzar cuestionario'),2500);
    if(!b)break;
    click(b);if(await until(quizReady,3500))return 'ready';
  }

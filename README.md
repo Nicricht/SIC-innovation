@@ -35,3 +35,6 @@ Se observa el viewport, se espera un segundo de estabilidad y se vuelven a local
 
 ### Corrección 0.4.4
 Admite encabezados de preguntas con número y texto separados por saltos de línea, incluso cuando Flutter no expone roles radio. Requiere pestaña de cuestionario y ausencia de comentarios como señal alternativa. Reconoce el botón final aunque esté deshabilitado y, si no hay contador, solo infiere cantidad con final visible y numeración contigua. Compacta el panel durante apertura/extracción. Pruebas sintéticas sin material real. Validación de navegador pendiente.
+
+### Corrección 0.4.5: desplazamiento y captura incremental
+La extracción observa tanto etiquetas visibles como las que expone el árbol semántico, combina ventanas solapadas y descarta preguntas completas contradictorias. Prueba primero contenedores de desplazamiento semántico Flutter y después eventos wheel dirigidos a la zona del cuestionario, comprobando el cambio real de etiquetas. Si el motor ignora todos los intentos, conserva la captura durante hasta 180 segundos y permite el desplazamiento normal del usuario sin pegar más código. La selección y el envío siguen sujetos a las protecciones y autorización existentes. Pruebas sintéticas de ventanas solapadas, conflictos y desplazamiento inverso; no equivalen a una prueba de navegador real. No se incluye material del curso.

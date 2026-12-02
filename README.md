@@ -32,3 +32,6 @@ La detección de cuestionario rechaza el cuadro de comentarios visible y requier
 
 ### Corrección 0.4.3: redimensionamiento de ventana
 Se observa el viewport, se espera un segundo de estabilidad y se vuelven a localizar controles. Cambios durante apertura/extracción de la misma clase permiten hasta tres reintentos. Cambios durante selección, análisis, navegación o confirmación detienen la ejecución sin repetir envíos inciertos. Pruebas sintéticas incluidas; pendiente validar con Innovacien real.
+
+### Corrección 0.4.4
+Admite encabezados de preguntas con número y texto separados por saltos de línea, incluso cuando Flutter no expone roles radio. Requiere pestaña de cuestionario y ausencia de comentarios como señal alternativa. Reconoce el botón final aunque esté deshabilitado y, si no hay contador, solo infiere cantidad con final visible y numeración contigua. Compacta el panel durante apertura/extracción. Pruebas sintéticas sin material real. Validación de navegador pendiente.

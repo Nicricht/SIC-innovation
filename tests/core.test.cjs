@@ -11,6 +11,9 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const qs=[...c.parse(['1','¿Qué es una prueba?','A','B','C','D']).values()];
  assert.equal(c.validate(qs,1),true);
  assert.equal(c.validate(qs,2),false);
+ const wrapped=[...c.parse(['1\n¿Pregunta de prueba\ncon salto de línea?','A','B','C','D','Enviar respuestas']).values()];
+ assert.equal(c.validate(wrapped,1),true);
+ assert.equal(wrapped[0].pregunta,'¿Pregunta de prueba con salto de línea?');
  assert.equal(c.videoId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');
  assert.equal(c.videoId('https://example.org/watch?v=abcdefghijk'),null);
  assert.ok(c.context('prueba de ejemplo',qs[0]).includes('prueba'));

@@ -1,11 +1,51 @@
+// No private YouTube endpoints, no remote code, no external transcript service.
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const jobs=new Map();
+function source(s){
+ try{const u=new URL(s.tab?.url||'');return s.id===chrome.runtime.id&&u.origin==='https://innovacien.com'&&u.pathname.startsWith('/cursos/')&&Number.isInteger(s.tab?.id)?s.tab.id:null;}catch{return null;}
+}
+async function closeJob(job){
+ if(Number.isInteger(job.tab)){const id=job.tab;job.tab=null;try{await chrome.tabs.remove(id);}catch{}}
+}
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
-  if(m?.type!=='sic-transcript' || !s.tab?.url?.startsWith('https://innovacien.com/cursos/') || !/^[\w-]{11}$/.test(m.id)) return;
-  (async()=>{let tab;try{
-    tab=await chrome.tabs.create({url:'https://www.youtube.com/watch?v='+m.id,active:false});
-    for(let i=0;i<16;i++) {await wait(1200);try {const r=await chrome.tabs.sendMessage(tab.id,{type:'sic-read'});if(r?.text?.length>300){reply(r);return;} if(r?.error){reply(r);return;}}catch{}}
-    reply({error:'YouTube no expuso una transcripción accesible en su interfaz.'});
-  }catch(e){reply({error:String(e.message||e)});}finally{if(tab?.id)try{await chrome.tabs.remove(tab.id);}catch{}}})();return true;
+ const from=source(s);
+ if(from===null)return;
+ if(m?.type==='sic-transcript-cancel'){
+   const job=jobs.get(from);
+   if(job&&job.token===m.job){job.cancelled=true;void closeJob(job);}
+   reply({ok:true});return;
+ }
+ if(m?.type!=='sic-transcript'||!/^[\w-]{11}$/.test(m.id||'')||typeof m.job!=='string'||m.job.length>100)return;
+ if(jobs.has(from)){reply({error:'TRANSCRIPT_BUSY'});return;}
+ const job={token:m.job,tab:null,cancelled:false};
+ jobs.set(from,job);
+ (async()=>{
+   let response={error:'TRANSCRIPT_UNAVAILABLE'};
+   try{
+     const tab=await chrome.tabs.create({url:'https://www.youtube.com/watch?v='+m.id,active:false});
+     job.tab=tab.id;
+     if(!job.cancelled)try{await chrome.tabs.update(tab.id,{muted:true});}catch{}
+     // Bounded polling. Every extension API call also refreshes the worker lifetime.
+     for(let i=0;i<48&&!job.cancelled;i++){
+       await wait(1000);
+       if(job.cancelled)break;
+       let r;try{r=await chrome.tabs.sendMessage(tab.id,{type:'sic-read',id:m.id,job:m.job});}catch{continue;}
+       if(r?.error){response={error:r.error};break;}
+       if(typeof r?.text==='string'){
+         const valid=r.videoId===m.id&&r.text.length>=300&&r.text.length<=1000000&&Number.isInteger(r.segments)&&r.segments>=4&&Number.isFinite(r.duration)&&r.duration>0&&Number.isFinite(r.firstSec)&&Number.isFinite(r.lastSec)&&r.firstSec>=0&&r.lastSec<=r.duration+5;
+         response=valid?r:{error:'TRANSCRIPT_INVALID'};
+         break;
+       }
+     }
+     if(job.cancelled)response={error:'TRANSCRIPT_CANCELLED'};
+   }catch{response={error:'TRANSCRIPT_BROWSER_ERROR'};}
+   finally{await closeJob(job);jobs.delete(from);reply(response);}
+ })();
+ return true;
+});
+chrome.tabs.onRemoved.addListener(id=>{
+ const job=jobs.get(id);
+ if(job){job.cancelled=true;void closeJob(job);}
 });
 
 chrome.runtime.onMessage.addListener((m,s,reply)=>{

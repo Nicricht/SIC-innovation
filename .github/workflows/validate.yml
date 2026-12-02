@@ -14,4 +14,5 @@ jobs:
       - run: node --check console/SIC_Prueba_Consola.js && node --check extension/panel.js && node --check extension/worker.js && node --check extension/youtube.js
       - run: node tests/core.test.cjs
       - run: node tests/recovery.test.cjs
+      - run: node --check extension/transcript-core.js && node tests/transcript.test.cjs
       - run: python -m py_compile bridge/sic_puente_v2.py

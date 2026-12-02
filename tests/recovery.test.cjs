@@ -4,7 +4,7 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const code=fs.readFileSync(path,'utf8'), ctx=vm.createContext({Date,URL});
  vm.runInContext(code.slice(0,code.indexOf('})();')+5),ctx);
  const r=ctx.SICRecovery;
- assert.equal(r.VERSION,'0.4.8');
+ assert.equal(r.VERSION,path.startsWith('console/')?'0.4.8':'0.4.9');
  assert.equal(r.compareVersion('0.10.0','0.4.0'),1);
  assert.equal(r.compareVersion('0.4.0','0.4.0'),0);
  assert.equal(r.compareVersion('bad','0.4.0'),null);

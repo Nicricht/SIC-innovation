@@ -105,3 +105,52 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
  })();
  return true;
 });
+
+// SIC live updater: the native host applies only a previously CI-verified local package.
+// Never reload a course tab or allow a new SIC operation during the short apply window.
+function createLiveUpdater(api, hasJobs){
+ let applying=false;
+ const HOST='com.nicricht.sic_updater';
+ const ALARM='sic-live-update';
+ const origin='https://innovacien.com/cursos/';
+ function newer(a,b){
+   if(!/^\d+\.\d+\.\d+$/.test(a||'')||!/^\d+\.\d+\.\d+$/.test(b||''))return false;
+   const x=a.split('.').map(Number),y=b.split('.').map(Number);
+   for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
+   return false;
+ }
+ async function tick(){
+   if(applying||hasJobs())return 'busy';
+   applying=true;
+   try{
+     const tabs=await api.tabs.query({url:origin+'*'});
+     // A course tab may contain unsaved manual work, even if SIC is idle.
+     if(tabs.length||hasJobs())return 'course-open';
+     const version=api.runtime.getManifest().version;
+     const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
+     if(response?.ok===true&&newer(response.version,version)){
+       api.runtime.reload();
+       return 'reloading';
+     }
+     return 'unchanged';
+   }catch{return 'deferred';}
+   finally{applying=false;}
+ }
+ function allowOperation(message,sender,reply){
+   if(message?.type!=='sic-operation-start'||sender.id!==api.runtime.id||
+      sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
+   reply({ok:!applying});
+ }
+ async function ensureAlarm(){
+   try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}
+ }
+ function start(){
+   api.runtime.onMessage.addListener(allowOperation);
+   api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)void tick();});
+   api.runtime.onStartup.addListener(()=>{void ensureAlarm();});
+   api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
+   void ensureAlarm();
+ }
+ return {tick,allowOperation,start};
+}
+if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();

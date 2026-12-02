@@ -4,7 +4,7 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const code=fs.readFileSync(path,'utf8'), ctx=vm.createContext({Date,URL});
  vm.runInContext(code.slice(0,code.indexOf('})();')+5),ctx);
  const r=ctx.SICRecovery;
- assert.equal(r.VERSION,'0.4.2');
+ assert.equal(r.VERSION,'0.4.3');
  assert.equal(r.compareVersion('0.10.0','0.4.0'),1);
  assert.equal(r.compareVersion('0.4.0','0.4.0'),0);
  assert.equal(r.compareVersion('bad','0.4.0'),null);
@@ -43,6 +43,18 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const anchor={left:940,right:1200,top:450,bottom:520,width:260,height:70};
  assert.equal(r.overlapsQuiz({left:0,right:350,top:200,bottom:900,width:350,height:700},anchor),false);
  assert.equal(r.overlapsQuiz({left:900,right:1250,top:300,bottom:800,width:350,height:500},anchor),true);
+ assert.equal(r.layoutError().code,'SIC_LAYOUT_CHANGED');
+ assert.equal(r.canRecoverLayout('opening',false,0),true);
+ assert.equal(r.canRecoverLayout('extracting',false,2),true);
+ assert.equal(r.canRecoverLayout('extracting',false,3),false);
+ assert.equal(r.canRecoverLayout('selecting',false,0),false);
+ assert.equal(r.canRecoverLayout('submit-pending',true,0),false);
+ assert.equal(r.canRecoverLayout('opening',true,0),false);
+ let frame=0;
+ const stable=await r.stableLayout({read:()=>frame<3?'narrow':'wide',wait:async()=>{frame++;},check:()=>{}},1000,4000);
+ assert.equal(stable,'wide');assert.equal(frame,7);
+ let changes=0;
+ await assert.rejects(r.stableLayout({read:()=>String(changes++),wait:async()=>{},check:()=>{}},1000,1500),/sigue cambiando/);
  const e=r.event('private course title','private API error',500);
  assert.equal(e.stage,'error');assert.equal(e.code,'UNKNOWN');assert.equal(e.count,100);
  assert.ok(code.includes("if(!saved()?.uncertain)"));

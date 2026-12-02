@@ -1,9 +1,9 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.2';
+  const VERSION='0.4.3';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
-  const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION']);
+  const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
     if(!/^\d+\.\d+\.\d+$/.test(a)||!/^\d+\.\d+\.\d+$/.test(b))return null;
     const x=a.split('.').map(Number), y=b.split('.').map(Number);
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -68,7 +68,20 @@ function overlapsQuiz(panel,anchor){
  return x>=panel.left&&x<=panel.right&&panel.bottom>anchor.top&&panel.top<anchor.bottom;
 }
 
- globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics,isQuestionText,numberedQuestion,quizSignal,overlapsQuiz};
+ 
+function layoutError(){const e=Error('La distribución de la ventana cambió.');e.code='SIC_LAYOUT_CHANGED';return e;}
+function canRecoverLayout(stage,uncertain,attempt){return !uncertain&&attempt<3&&['opening','extracting'].includes(stage);}
+async function stableLayout({read,wait,check},quiet=1000,max=12000){
+ let prev=read(),stable=0;
+ for(let elapsed=0;elapsed<max;elapsed+=250){
+   check();await wait(250);check();const next=read();
+   stable=next===prev?stable+250:0;prev=next;
+   if(stable>=quiet)return next;
+ }
+ throw Error('La ventana sigue cambiando de tamaño; estabilízala y pulsa Iniciar.');
+}
+
+ globalThis.SICRecovery={VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics,isQuestionText,numberedQuestion,quizSignal,overlapsQuiz,layoutError,canRecoverLayout,stableLayout};
 })();
 
 // SIC: prueba directa en F12. No requiere extensión.
@@ -120,7 +133,29 @@ const host=document.createElement('div');host.id='sic-console-panel';host.style.
 const root=host.attachShadow({mode:'closed'});root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26}#stop{background:#344962;color:white}button:disabled{opacity:.45}#log{white-space:pre-wrap;max-height:155px;overflow:auto;margin-top:9px;font-size:12px;color:#c9ddf5}label{display:block;font-size:11px;margin:8px 0;color:#e1e8f5}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:11px;color:#a6c3ef;margin-bottom:6px}</style><section><header>SIC · Prueba F12 <button id="min">−</button></header><div id="body"><div id="status">Listo · sin extensión · puente Python v2</div><label><input type="checkbox" id="consent"> Tengo autorización para automatizar estas evaluaciones con IA, enviar el material necesario a Groq y enviar respuestas verificadas.</label><label><input type="checkbox" id="dry" checked> Solo probar extracción; no seleccionar ni enviar.</label><button id="go">Iniciar</button> <button id="stop" disabled>Detener</button> <button id="diag" style="margin-top:5px">Diagnóstico</button><div id="log" aria-live="polite"></div><div id="trans" hidden><p id="videoLink"></p><textarea id="transText" rows="6" style="width:100%;box-sizing:border-box" placeholder="Pega aquí la transcripción autorizada de esta clase"></textarea><button id="transGo">Analizar</button></div></div></section>`;
 const $=id=>root.getElementById(id);$('min').onclick=()=>{$('body').hidden=!$('body').hidden;$('min').textContent=$('body').hidden?'+':'−';};
 function log(t){$('status').textContent=t;$('log').textContent=($('log').textContent+'\n'+t).trim().slice(-2000);$('log').scrollTop=$('log').scrollHeight;}
-function check(){if(stopped)throw Error('Detenido por el usuario.');}
+let layoutEpoch=0,activeLayout=null;
+const layoutChanged=()=>{layoutEpoch++;};
+addEventListener('resize',layoutChanged,{passive:true});
+globalThis.visualViewport?.addEventListener('resize',layoutChanged,{passive:true});
+function layoutSignature(){return [layoutEpoch,innerWidth,innerHeight,Math.round(globalThis.visualViewport?.width||innerWidth),Math.round(globalThis.visualViewport?.height||innerHeight)].join(':');}
+function checkStop(){if(stopped)throw Error('Detenido por el usuario.');}
+function check(){checkStop();if(activeLayout!==null&&activeLayout!==layoutSignature())throw R.layoutError();}
+async function stabilize(){activeLayout=null;activeLayout=await R.stableLayout({read:layoutSignature,wait,check:checkStop});}
+async function runStableClass(){
+ const original=classKey();
+ for(let attempt=0;;attempt++){
+   await stabilize();
+   if(classKey()!==original)throw Error('Cambió la clase durante la recuperación.');
+   try{return await runClass();}
+   catch(e){
+     if(e.code!=='SIC_LAYOUT_CHANGED'&&activeLayout===layoutSignature())throw e;
+     checkStop();lastCode='LAYOUT';
+     if(!R.canRecoverLayout(stage,uncertain,attempt)||classKey()!==original)throw Error('Cambió el diseño durante '+stage+'. No se repetirá una operación de resultado incierto.');
+     log('Ventana redimensionada. Recuperando cuestionario desde controles nuevos ('+(attempt+1)+'/3).');
+   }
+ }
+}
+
 
 $('diag').onclick=()=>{const p=saved();const data={version:R.VERSION,stage,lastCode,calls:sessionCalls,uncertain:uncertain||!!p?.uncertain,events:events.slice(),checkpoint:p?{stage:p.stage,dry:p.dry,active:p.active,uncertain:p.uncertain,resumes:p.resumes}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='sic-diagnostico.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 
@@ -147,11 +182,11 @@ function visibleFind(t){return live().find(e=>matches(e,t)&&e.getAttribute('aria
 function quizReady(){const a=snap();const radio=live().some(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked')||e.matches('input[type=radio]'));return R.quizSignal(a,commentsOpen(),radio,!!visibleFind('Enviar respuestas'));}
 
 async function until(fn,ms=6000){for(let i=0;i<ms/250;i++){check();const a=fn();if(a)return a;await wait(250);}return null;}
-function click(e){if(!e||!e.isConnected||e.getAttribute('aria-disabled')==='true'||e.disabled)return false;if(!visible(e)&&e.tagName?.toLowerCase()!=='flt-semantics'&&e.getAttribute('role')!=='tab')return false;try{e.click();return true;}catch{return false;}}
+function click(e){check();if(!e||!e.isConnected||e.getAttribute('aria-disabled')==='true'||e.disabled)return false;if(!visible(e)&&e.tagName?.toLowerCase()!=='flt-semantics'&&e.getAttribute('role')!=='tab')return false;try{e.click();return true;}catch{return false;}}
 function paneles(){return all('*').filter(e=>{try{return e!==host&&e.clientHeight>35&&e.scrollHeight>e.clientHeight+5&&(/auto|scroll/.test(getComputedStyle(e).overflowY)||e.tagName==='FLT-SEMANTICS');}catch{return false;}}).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));}
 function wheelTarget(){const a=live().find(e=>question(label(e)))||visibleFind('Enviar respuestas')||live().find(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked'))||live().find(e=>/^\d{1,3}$/.test(label(e)))||visibleFind('Comenzar cuestionario');if(!a)return null;const r=a.getBoundingClientRect();const x=Math.max(5,Math.min(innerWidth-5,r.left+r.width/2));const y=Math.max(5,Math.min(innerHeight-5,r.top+r.height/2));return {a,e:document.elementFromPoint(x,y),x,y};}
-async function scan(dir,visit,done){let stalls=0;for(let step=0;step<260;step++){check();await visit();if(done())return;const before=snap().join('|');let moved=false;const target=wheelTarget();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');const ar=target?.a?.getBoundingClientRect();const panels=paneles().filter(p=>R.overlapsQuiz(p.getBoundingClientRect(),ar)).sort((a,b)=>Number(b.contains(target?.a))-Number(a.contains(target?.a))||a.clientHeight-b.clientHeight);for(const p of panels){const pos=p.scrollTop;p.scrollTop+=dir*Math.max(30,Math.floor(p.clientHeight*.18));await wait(200);await visit();if(done())return;if(pos!==p.scrollTop){moved=true;if(target&&p.contains(target.a))break;}}
-if(!moved&&target){const {a,e,x,y}=target;(e||a).dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaY:dir*150,clientX:x,clientY:y}));await wait(350);await visit();}
+async function scan(dir,visit,done){let stalls=0;for(let step=0;step<260;step++){check();await visit();check();if(done())return;const before=snap().join('|');let moved=false;const target=wheelTarget();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');const ar=target?.a?.getBoundingClientRect();const panels=paneles().filter(p=>R.overlapsQuiz(p.getBoundingClientRect(),ar)).sort((a,b)=>Number(b.contains(target?.a))-Number(a.contains(target?.a))||a.clientHeight-b.clientHeight);for(const p of panels){check();if(!p.isConnected)continue;const pos=p.scrollTop;p.scrollTop+=dir*Math.max(30,Math.floor(p.clientHeight*.18));await wait(200);check();await visit();check();if(done())return;if(pos!==p.scrollTop){moved=true;if(target&&p.contains(target.a))break;}}
+check();if(!moved&&target){const {a,e,x,y}=target;(e||a).dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaY:dir*150,clientX:x,clientY:y}));await wait(350);check();await visit();check();}
 if(done())return;const after=snap().join('|');stalls=before===after?stalls+1:0;if(stalls>=7)return;}}
 async function startQuiz(){
  log('Activando accesibilidad de Flutter…');
@@ -189,7 +224,7 @@ function checked(e){return e?.getAttribute('aria-checked')==='true'||e?.getAttri
 async function select(answers){const optionOwners=new Map();for(const q of answers){for(const o of q.opciones){const key=C.norm(o);if(!optionOwners.has(key))optionOwners.set(key,new Set());optionOwners.get(key).add(q.n);}}if(answers.some(q=>optionOwners.get(C.norm(q.respuesta))?.size!==1)){lastCode='SELECTION';throw Error('Hay alternativas repetidas entre preguntas; selección automática no verificable.');}const done=new Set(), attempts=new Map();async function visit(){for(const a of answers){check();if(done.has(a.n))continue;const matches=live().filter(e=>C.norm(label(e))===C.norm(a.respuesta));const leaves=matches.filter(e=>!matches.some(other=>other!==e&&e.contains(other)));if(leaves.length!==1)continue;let e=leaves[0];if(checked(e)){done.add(a.n);continue;}const tries=attempts.get(a.n)||0;if(tries>=2)continue;attempts.set(a.n,tries+1);click(e);await wait(300);e=live().find(e=>C.norm(label(e))===C.norm(a.respuesta)&&checked(e));if(checked(e))done.add(a.n);log('Selecciones verificadas '+done.size+'/'+answers.length+' · intentadas '+attempts.size);}}await scan(-1,visit,()=>done.size===answers.length);await scan(1,visit,()=>done.size===answers.length);await scan(-1,visit,()=>done.size===answers.length);if(done.size!==answers.length)await scan(1,visit,()=>done.size===answers.length);if(done.size!==answers.length)throw Error('Verificadas '+done.size+'/'+answers.length+'; intentadas '+attempts.size+'. No se enviará automáticamente.');}
 async function advance(n){mark('advancing');if(n==null)throw Error('No se conoce el número de clase actual.');const candidates=()=>live().map(e=>({e,m:label(e).match(/^\d+\.\s*clase\s+(\d+)(?:\s+\d+\.\s*clase\s+\d+)?$/i)})).filter(x=>x.m&&+x.m[1]===n+1);let next=candidates()[0]?.e;if(!next){click(find('Volver a las clases'));await wait(700);next=await until(()=>candidates()[0]?.e,4500);}if(!next){log('No aparece la siguiente clase de video.');return false;}const prev=id();click(next);if(!await until(()=>id()&&id()!==prev,9000)){throw Error('No se pudo confirmar el cambio de clase.');}return true;}
 async function runClass(){const current=id();if(!current)throw Error('Abre una clase de video SIC.');const n=currentNumber();const prior=saved();if(prior?.uncertain||prior?.stage==='submit-pending'){uncertain=true;const existing=result();if(!existing){lastCode='SUBMIT_UNKNOWN';throw Error('Envío anterior incierto. Abre el resultado del cuestionario; no se repetirá el envío.');}uncertain=false;mark('result-confirmed');}log('Clase '+(n??'actual')+' · iniciando');expectedCount=null;mark('opening');const state=await startQuiz();if(state==='completed'){if($('dry').checked){log('Clase ya completada; no se cambia de clase en modo prueba.');return false;}const r=result();if(r&&r[1]===r[2])return advance(n);throw Error('Existe un resultado previo no perfecto; no se modificará.');}mark('extracting');log('Extrayendo cuestionario…');let qs;try{qs=await extract(expectedCount);}catch(e){check();lastCode='EXTRACTION';log('Extracción incompleta; segundo intento controlado.');await pause(500);qs=await extract(expectedCount);}mark('extracting','OK',qs.length);log(qs.length+' preguntas completas.');console.table(qs.map(q=>({numero:q.n,pregunta:q.pregunta,alternativas:q.opciones.join(' | ')})));window.SICPrueba={clase:current,preguntas:qs};if($('dry').checked){log('PRUEBA OK: '+qs.length+' preguntas extraídas. No se enviaron datos ni respuestas.');return false;}mark('video');log('Buscando video…');const video=await detectVideo();mark('transcript');const text=await transcript(video);check();log('Transcripción obtenida. Analizando…');mark('analysis');const answers=await solve(qs,text);if(id()!==current)throw Error('La clase cambió durante el análisis.');mark('selecting');await select(answers);let button;await scan(1,()=>{button=find('Enviar respuestas');},()=>!!button&&visible(button));check();if(!button||button.getAttribute('aria-disabled')==='true'||button.disabled||id()!==current)throw Error('Envío no disponible.');if(!R.canSubmit(saved()))throw Error('Envío anterior sin verificar.');uncertain=true;mark('submit-pending');if(!saved()?.uncertain){uncertain=false;throw Error('No se pudo guardar el punto de control; no se enviará.');}if(!click(button))throw Error('No se pudo confirmar el clic de envío.');const r=await until(result,20000);if(!r)throw Error('No se pudo confirmar el resultado. No se repetirá el envío.');uncertain=false;mark('result-confirmed');log('Resultado '+r[1]+'/'+r[2]);if(r[1]!==r[2])throw Error('Resultado no perfecto; revisar antes de avanzar.');return advance(n);}
-async function run(auto=false){if(running)return;const previous=saved();if(auto===true&&!R.canResume(previous))return;resumes=auto===true?1:0;uncertain=!!previous?.uncertain;if(!$('dry').checked&&!$('consent').checked){log('Confirma primero que tienes autorización.');return;}running=true;stopped=false;sessionCalls=0;$('go').disabled=true;$('stop').disabled=false;$('dry').disabled=true;$('consent').disabled=true;try{for(let n=0;n<20;n++){check();if(!await runClass()){mark('done');break;}await wait(1000);}}catch(e){const fallback={opening:'EXTRACTION',extracting:'EXTRACTION',video:'VIDEO',transcript:'TRANSCRIPT',selecting:'SELECTION','submit-pending':'SUBMIT_UNKNOWN',advancing:'NAVIGATION'};mark(stopped?'stopped':'error',stopped?'STOP':lastCode==='OK'?(fallback[stage]||'UNKNOWN'):lastCode);log('DETENIDO: '+(e.message||e));}finally{running=false;if(stage==='error'||stage==='stopped'||stage==='done')mark(stage,lastCode);$('go').disabled=false;$('stop').disabled=true;$('dry').disabled=false;$('consent').disabled=false;}}
+async function run(auto=false){if(running)return;const previous=saved();if(auto===true&&!R.canResume(previous))return;resumes=auto===true?1:0;uncertain=!!previous?.uncertain;if(!$('dry').checked&&!$('consent').checked){log('Confirma primero que tienes autorización.');return;}running=true;stopped=false;sessionCalls=0;$('go').disabled=true;$('stop').disabled=false;$('dry').disabled=true;$('consent').disabled=true;try{for(let n=0;n<20;n++){check();if(!await runStableClass()){mark('done');break;}activeLayout=null;await wait(1000);}}catch(e){const fallback={opening:'EXTRACTION',extracting:'EXTRACTION',video:'VIDEO',transcript:'TRANSCRIPT',selecting:'SELECTION','submit-pending':'SUBMIT_UNKNOWN',advancing:'NAVIGATION'};mark(stopped?'stopped':'error',stopped?'STOP':lastCode==='OK'?(fallback[stage]||'UNKNOWN'):lastCode);log('DETENIDO: '+(e.message||e));}finally{activeLayout=null;running=false;if(stage==='error'||stage==='stopped'||stage==='done')mark(stage,lastCode);$('go').disabled=false;$('stop').disabled=true;$('dry').disabled=false;$('consent').disabled=false;}}
 $('go').onclick=()=>run(false);$('stop').onclick=()=>{stopped=true;controller?.abort();pendingTranscript?.();log('Detención solicitada');};
 const previous=saved();if(previous?.uncertain){uncertain=true;log('Existe un envío pendiente de confirmar. No se repetirá automáticamente.');}else if(R.canResume(previous)){log('Recuperando prueba de extracción interrumpida.');$('dry').checked=true;setTimeout(()=>run(true),600);}else if(previous?.active){log('Se recuperó el estado anterior: '+previous.stage+'. Pulsa Iniciar para revisar.');}
 })();

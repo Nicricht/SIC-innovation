@@ -29,3 +29,6 @@ Se activa el placeholder de accesibilidad de Flutter aunque se encuentre fuera d
 
 ### Corrección 0.4.2
 La detección de cuestionario rechaza el cuadro de comentarios visible y requiere encabezados numerados con señales adicionales de alternativas o envío. Si no se confirma la apertura, se detiene antes de recorrer la página. Los candidatos de desplazamiento deben intersectar la posición de una pregunta o control del cuestionario: se excluye el panel lateral de clases. Pruebas sintéticas de regresión para comentarios, clases laterales y geometría. Todavía no validado en Flutter real.
+
+### Corrección 0.4.3: redimensionamiento de ventana
+Se observa el viewport, se espera un segundo de estabilidad y se vuelven a localizar controles. Cambios durante apertura/extracción de la misma clase permiten hasta tres reintentos. Cambios durante selección, análisis, navegación o confirmación detienen la ejecución sin repetir envíos inciertos. Pruebas sintéticas incluidas; pendiente validar con Innovacien real.

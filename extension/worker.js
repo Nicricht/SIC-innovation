@@ -7,3 +7,8 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     reply({error:'YouTube no expuso una transcripción accesible en su interfaz.'});
   }catch(e){reply({error:String(e.message||e)});}finally{if(tab?.id)try{await chrome.tabs.remove(tab.id);}catch{}}})();return true;
 });
+
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+  if(m?.type!=='sic-version'||!s.tab?.url?.startsWith('https://innovacien.com/cursos/'))return;
+  (async()=>{try{const r=await fetch('https://raw.githubusercontent.com/Nicricht/SIC-innovation/dev/sic-asistente/extension/manifest.json',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();reply({version:/^\d+\.\d+\.\d+$/.test(j.version)?j.version:null});}catch{reply({version:null});}})();return true;
+});

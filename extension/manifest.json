@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SIC Asistente local",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Asistente local experimental con modo de extracción inicial.",
   "background": {
     "service_worker": "worker.js"
@@ -28,5 +28,8 @@
   ],
   "action": {
     "default_title": "SIC Asistente local"
-  }
+  },
+  "host_permissions": [
+    "https://raw.githubusercontent.com/*"
+  ]
 }

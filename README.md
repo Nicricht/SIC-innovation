@@ -16,3 +16,10 @@ Ejecuta `node tests/core.test.cjs`, `node --check extension/panel.js`, `node --c
 
 ## Seguridad
 No guardar claves, preguntas, respuestas, transcripciones, datos de estudiantes ni enlaces privados en este repositorio público. No activar facturación ni eludir controles de acceso. Se preserva el límite local de consultas y la comprobación de origen del puente. Se detiene ante captura incompleta o ausencia de evidencia. No hay garantía de disponibilidad gratuita permanente.
+
+## Recuperación 0.4.0 (desarrollo)
+- Los puntos de control viven en sessionStorage local de la pestaña. No contienen preguntas, respuestas, transcripciones ni claves. Una prueba de extracción activa se reanuda una vez tras recargar la misma clase. Una ejecución con efectos requiere pulsar Iniciar de nuevo y confirmar autorización; nunca se reenvía una evaluación cuyo envío anterior sigue incierto. Los puntos de control caducan a las 24 h; tras cerrar la pestaña pueden perderse.
+- Reintento de extracción completo una vez y consultas de IA con máximo dos reintentos solo ante 429/502/503/504 (red: uno). 401/403 y límite local no se reintentan; se mantiene el límite de 90 consultas por ejecución y 100 por sesión del puente. El servidor sigue siendo la versión 2 compatible.
+- Diagnóstico descarga JSON local con etapa, código y contadores, no contenidos ni identificadores. El botón Versión consulta solo metadatos del manifiesto de esta rama y ofrece el repositorio; no ejecuta ni instala código remoto. Chrome exige recargar/actualizar la extensión local explícitamente cuando cambia el paquete.
+- La selección se detiene si una alternativa coincide con otra pregunta. Esto reduce el riesgo de clics ambiguos, pero no soluciona la falta de indicadores fiables de Flutter. No se ha probado un recorrido de extremo a extremo.
+- Ejecutar además `node tests/recovery.test.cjs`. Los tests son de lógica pura y verificaciones estáticas, no una reproducción real de Flutter.

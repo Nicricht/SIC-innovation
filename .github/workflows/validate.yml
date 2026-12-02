@@ -15,6 +15,7 @@ jobs:
       - run: node tests/core.test.cjs
       - run: node tests/recovery.test.cjs
       - run: node --check extension/transcript-core.js && node tests/transcript.test.cjs
+      - run: node tests/live-update.test.cjs
       - run: python -m py_compile bridge/sic_puente_v2.py
 
   updater-windows:

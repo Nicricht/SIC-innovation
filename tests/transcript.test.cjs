@@ -23,7 +23,7 @@ const embedListeners=[];
  assert.equal(embedReply.ids.join(','),'abcdefghijk');
 const worker=fs.readFileSync('extension/worker.js','utf8');
 const manifest=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));
-assert.equal(manifest.version,'0.4.11');
+assert.equal(manifest.version,'0.4.12');
 assert.ok(manifest.content_scripts.some(x=>x.all_frames&&x.matches.includes('https://www.youtube.com/embed/*')));
 assert.ok(manifest.permissions.includes('webNavigation'));
 assert.ok(manifest.content_scripts.some(x=>x.js.join(',')==='transcript-core.js,youtube.js'));

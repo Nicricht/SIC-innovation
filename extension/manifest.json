@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SIC Asistente local",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "description": "Asistente local experimental con modo de extracción inicial.",
   "background": {
     "service_worker": "worker.js"
@@ -46,9 +46,12 @@
     "default_title": "SIC Asistente local"
   },
   "host_permissions": [
-    "https://raw.githubusercontent.com/*"
+    "https://raw.githubusercontent.com/*",
+    "https://innovacien.com/cursos/*"
   ],
   "permissions": [
-    "webNavigation"
+    "webNavigation",
+    "alarms",
+    "nativeMessaging"
   ]
 }

@@ -41,3 +41,6 @@ La extracción observa tanto etiquetas visibles como las que expone el árbol se
 
 ### Corrección 0.4.6
 Recupera el recorrido directo por scrollTop de contenedores desplazables usado en las pruebas previas. Prioriza los contenedores con señales de cuestionario, permite los que no intersectan un encabezado recortado y excluye el listado lateral identificado. Ejecuta primero este recorrido y luego el método alternativo previo. Se elimina el modo que esperaba desplazamiento manual. Si no alcanza una captura completa se detiene, no envía nada. Pruebas sintéticas de clasificación; pendiente navegador real. No se habilita depuración remota ni se modifica la política de Chrome.
+
+### Corrección 0.4.7
+Minimiza automáticamente el reproductor después de activar accesibilidad y antes de abrir o recorrer Cuestionario. Comprueba que aparezca Mostrar/Maximizar/Expandir video para confirmar la acción y evita alternar un reproductor que ya estaba minimizado. Conserva un ID de video solo si se identificó inequívocamente en la clase actual. Si no se confirma la minimización, no la da por realizada. Pruebas sintéticas de transición, idempotencia y ausencia de respuesta; falta validación en Innovacien.

@@ -4,7 +4,7 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  const code=fs.readFileSync(path,'utf8'), ctx=vm.createContext({Date,URL});
  vm.runInContext(code.slice(0,code.indexOf('})();')+5),ctx);
  const r=ctx.SICRecovery;
- assert.equal(r.VERSION,'0.4.6');
+ assert.equal(r.VERSION,'0.4.7');
  assert.equal(r.compareVersion('0.10.0','0.4.0'),1);
  assert.equal(r.compareVersion('0.4.0','0.4.0'),0);
  assert.equal(r.compareVersion('bad','0.4.0'),null);
@@ -59,6 +59,14 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  assert.equal(r.quizSignal(['Cuestionario','Opción de pregunta anterior','2\nEn un ejemplo de prueba, ¿qué se observa?'],false,false,false,true),true);
  assert.equal(r.quizSignal(['Cuestionario','2\nEn un ejemplo de prueba, ¿qué se observa?'],true,false,false,true),false);
  assert.equal(r.quizSignal(['Cuestionario','20. Clase 18','Comentarios'],false,false,false,true),false);
+ let expanded=true,clicked=0;
+ const player={findMin:()=>expanded?{}:null,findShow:()=>expanded?null:{},click:()=>{clicked++;expanded=false;},wait:async()=>{},check:()=>{}};
+ assert.equal(await r.collapsePlayer(player),'collapsed');
+ assert.equal(clicked,1);
+ assert.equal(await r.collapsePlayer(player),'collapsed');
+ assert.equal(clicked,1);
+ assert.equal(await r.collapsePlayer({...player,findMin:()=>({}),findShow:()=>null,click:()=>{}},1),'expanded');
+ assert.ok(code.includes('await minimizePlayer();'));
  const e=r.event('private course title','private API error',500);
  assert.equal(e.stage,'error');assert.equal(e.code,'UNKNOWN');assert.equal(e.count,100);
  assert.ok(code.includes("if(!saved()?.uncertain)"));

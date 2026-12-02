@@ -3,6 +3,17 @@
 'use strict';
 const T=globalThis.SICTranscript;
 let session=null;
+// Embed identity is read from the public player navigation links only.
+function embeddedIds(){
+ const u=new URL(location.href);
+ if(!/^\/embed\/?$/.test(u.pathname))return [];
+ const ids=new Set();
+ for(const a of document.querySelectorAll('a.ytp-title-link[href],.ytp-title a[href],a.ytp-youtube-button[href]')){
+   const video=T.videoId(a.href);
+   if(video)ids.add(video);
+ }
+ return [...ids];
+}
 const visible=e=>!!e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&!e.closest('[hidden],[aria-hidden=true]');
 const label=e=>(e.getAttribute('aria-label')||e.innerText||e.textContent||'').trim();
 function rows(){
@@ -52,6 +63,10 @@ function read(id,job){
  return {pending:true};
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ if(m?.type==='sic-embed-id'&&s.id===chrome.runtime.id){
+   try{reply({url:location.href,ids:embeddedIds()});}catch{reply({url:location.href,ids:[]});}
+   return;
+ }
  if(m?.type!=='sic-read'||s.id!==chrome.runtime.id||!/^[-\w]{11}$/.test(m.id||'')||typeof m.job!=='string')return;
  try{reply(read(m.id,m.job));}catch{reply({error:'TRANSCRIPT_UI_ERROR'});}
 });

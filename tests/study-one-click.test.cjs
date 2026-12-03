@@ -65,7 +65,7 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  const virtualBox={clientHeight:100,scrollHeight:300,get scrollTop(){return pos;},set scrollTop(v){pos=Math.min(200,Math.max(0,v));delay=2;scrolls++;}};
  const makeRow=sec=>({closest:()=>null,parentElement:null,querySelector:s=>({textContent:s.includes('Timestamp')?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):line})});
  const virtualDoc={querySelectorAll:()=>timeline.slice(Math.floor(rendered/10),Math.floor(rendered/10)+10).map(makeRow),querySelector:()=>makeRow(0)};
- const virtual=await gatherStudy(virtualDoc,{valid:async()=>true,wait:async()=>{if(delay&&!--delay)rendered=pos;},scrollBox:()=>virtualBox,duration:300});
+ const virtual=await gatherStudy(virtualDoc,{valid:async()=>true,wait:async()=>{if(delay&&!--delay)rendered=pos;},scrollBox:()=>virtualBox,duration:()=>300});
  assert.equal(virtual.rows.length,30,'all virtual rows captured despite delayed repaint');
  assert.ok(scrolls>=3);assert.equal(pos,200);
  // Synthetic long-class fixture: two long caption gaps and matching endpoints.

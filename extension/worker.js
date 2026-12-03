@@ -193,9 +193,9 @@ function createLiveUpdater(api, hasJobs){
 // Separate, user-initiated study workflow. Tickets are bound to the tab created
 // by this extension, never to an arbitrary YouTube URL or quiz operation.
 function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
- const tickets=new Map();
+ const tickets=new Map(), outcomes=new Map();
  const validId=id=>typeof id==='string'&&/^[-\w]{11}$/.test(id);
- function prune(){for(const [key,t] of tickets)if(t.until<=now())tickets.delete(key);}
+ function prune(){for(const [key,t] of tickets)if(t.until<=now())tickets.delete(key);for(const [key,t] of outcomes)if(t.until<=now())outcomes.delete(key);}
  function busy(){prune();return tickets.size>0;}
  function from(sender){
    if(sender.id!==api.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id))return null;
@@ -204,16 +204,23 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
  function handle(m,s,reply){
    const url=from(s);if(!url||url.protocol!=='https:')return;
    prune();
+   if(m?.type==='sic-study-status'){
+     if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
+     const t=tickets.get(m.token),o=outcomes.get(m.token);
+     if(t?.source===s.tab.id&&t.route===url.href){reply({status:'working'});return;}
+     if(o?.source===s.tab.id&&o.route===url.href){reply(o.result);return;}
+     reply({status:'unknown'});return;
+   }
    if(m?.type==='sic-study-launch'){
      if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
      if(!validId(m.id)||!canStart()||[...tickets.values()].some(t=>t.source===s.tab.id)){reply({ok:false});return;}
-     const token=nonce(),t={source:s.tab.id,tab:null,id:m.id,claimed:false,until:now()+120000};
+     const token=nonce(),t={source:s.tab.id,route:url.href,tab:null,id:m.id,claimed:false,until:now()+120000};
      tickets.set(token,t);
      void (async()=>{
        try{
          const tab=await api.tabs.create({url:'https://www.youtube.com/watch?v='+t.id+'#sic-study='+token,active:true});
          if(!Number.isInteger(tab.id))throw Error('No tab');
-         t.tab=tab.id;reply({ok:true});
+         t.tab=tab.id;reply({ok:true,token});
        }catch{tickets.delete(token);reply({ok:false});}
      })();
      return true;
@@ -226,12 +233,18 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
      t.claimed=true;reply({ok:true});return;
    }
    if(!t.claimed){reply({ok:false});return;}
-   if(m.type==='sic-study-done')tickets.delete(m.token);
+   if(m.type==='sic-study-done'){
+     const segments=Number.isInteger(m.segments)&&m.segments>=4&&m.segments<=100000?m.segments:0;
+     const gaps=Number.isInteger(m.gaps)&&m.gaps>=0&&m.gaps<=segments?m.gaps:0;
+     const result=m.requested===true&&segments?{status:'requested',segments,gaps}:{status:'error'};
+     outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});
+     tickets.delete(m.token);
+   }
    reply({ok:true});
  }
  function start(){
    api.runtime.onMessage.addListener(handle);
-   api.tabs.onRemoved.addListener(id=>{for(const [key,t] of tickets)if(t.tab===id)tickets.delete(key);});
+   api.tabs.onRemoved.addListener(id=>{for(const [key,t] of tickets)if(t.tab===id){outcomes.set(key,{source:t.source,route:t.route,result:{status:'closed'},until:now()+120000});tickets.delete(key);}});
  }
  return {busy,handle,start};
 }

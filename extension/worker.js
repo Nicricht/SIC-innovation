@@ -166,7 +166,7 @@ function createLiveUpdater(api, hasJobs){
  }
  function guardStudyExport(message,sender,reply){
    if(sender.id!==api.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id))return;
-   let url;try{url=new URL(sender.tab.url);}catch{return;}
+   let url;try{url=new URL(sender.url||sender.tab.url);}catch{return;}
    if(url.origin!=='https://www.youtube.com'||url.pathname!=='/watch')return;
    if(message?.type==='sic-study-export-begin'){
      if(applying||(exportBusy()&&exports.has(sender.tab.id))){reply({ok:false});return;}

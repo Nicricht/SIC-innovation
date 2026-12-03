@@ -18,34 +18,106 @@ function collectStudyRows(doc) {
   rows.sort((a,b)=>a.sec-b.sec);
   return {observed:nodes.length, skipped, rows, text:rows.map(r=>r.text).join('\n')};
 }
-if(typeof module==='object'&&module.exports) module.exports={collectStudyRows};
+function findTranscriptControl(doc) {
+  const visible=e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&!e.closest('[hidden],[aria-hidden="true"]');
+  const label=e=>(e.getAttribute('aria-label')||e.innerText||e.textContent||'').trim();
+  return [...doc.querySelectorAll('button,[role="button"],tp-yt-paper-button')].find(e=>visible(e)&&/^(mostrar transcripci[oó]n|show transcript)$/i.test(label(e)))||null;
+}
+function coverage(rows,duration){
+  if(!Number.isFinite(duration)||duration<=0||rows.length<4)return false;
+  const tolerance=Math.min(120,Math.max(15,duration*.05));
+  const chars=rows.reduce((n,r)=>n+r.text.length,0);
+  const gap=rows.reduce((n,r,i)=>i?Math.max(n,r.sec-rows[i-1].sec):n,0);
+  return chars>=300&&rows[0].sec<=tolerance&&rows.at(-1).sec>=duration-tolerance&&rows.at(-1).sec<=duration+5&&gap<=Math.max(120,tolerance*2);
+}
+async function gatherStudy(doc,env){
+  let expanded=false,opened=false,stable=0,signature='',rewound=false;
+  const map=new Map();
+  for(let i=0;i<60;i++){
+    if(!await env.valid())throw Error('Cambió el video o venció la autorización.');
+    const result=collectStudyRows(doc);
+    if(result.rows.length){
+      const node=doc.querySelector('transcript-segment-view-model,yt-transcript-segment-view-model,ytd-transcript-segment-renderer');
+      const box=env.scrollBox(node);
+      if(box&&!rewound){rewound=true;box.scrollTop=0;await env.wait(500);continue;}
+      for(const row of result.rows)map.set(row.sec+'\n'+row.text,row);
+      const rows=[...map.values()].sort((a,b)=>a.sec-b.sec);
+      const text=rows.map(r=>r.text).join('\n');
+      if(text.length>1000000)throw Error('Transcripción demasiado extensa.');
+      const atEnd=!box||box.scrollTop+box.clientHeight>=box.scrollHeight-6;
+      const sig=rows.length+':'+rows.at(-1).sec+':'+text.length+':'+atEnd;
+      stable=sig===signature?stable+1:0;signature=sig;
+      if(atEnd&&stable>=2&&coverage(rows,env.duration()))return {rows,text};
+      if(box&&!atEnd)box.scrollTop+=Math.max(50,Math.floor(box.clientHeight*.6));
+    }else{
+      const control=findTranscriptControl(doc);
+      if(control&&!opened){control.click();opened=true;}
+      else if(!expanded){
+        const more=doc.querySelector('ytd-watch-metadata #expand,ytd-watch-metadata ytd-text-inline-expander #expand');
+        if(more&&more.getBoundingClientRect().width>0&&more.getBoundingClientRect().height>0){more.click();expanded=true;}
+      }
+    }
+    await env.wait(750);
+  }
+  throw Error('No se obtuvo una transcripción con cobertura suficiente. No se descargó un TXT incompleto.');
+}
+if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy};
 else if(location.hostname==='www.youtube.com'&&window===window.top){
   const button=document.createElement('button');
-  button.textContent='SIC · Exportar transcripción TXT';
+  button.textContent='SIC · Obtener transcripción TXT';
   button.style.cssText='position:fixed;bottom:18px;left:18px;z-index:2147483647;background:#26364c;color:white;border:1px solid #91abc8;border-radius:8px;padding:10px 14px;font:14px system-ui;cursor:pointer';
-  button.addEventListener('click',async()=>{
-    if(location.pathname!=='/watch') return;
-    const id=new URL(location.href).searchParams.get('v');
-    const flex=document.querySelector('ytd-watch-flexy[video-id]');
-    if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||(flex&&flex.getAttribute('video-id')!==id)){alert('El video está cambiando. Vuelve a intentarlo.');return;}
-    const result=collectStudyRows(document);
-    if(!result.rows.length){alert('Abre Mostrar transcripción en YouTube y vuelve a pulsar el botón.');return;}
-    const duration=Number(document.querySelector('video.html5-main-video,video')?.duration);
-    const first=result.rows[0].sec,last=result.rows.at(-1).sec;
-    const message='Exportar '+result.rows.length+' segmentos visibles ('+result.text.length+' caracteres).\nInicio: '+first+' s; último segmento: '+last+' s.\n'+(Number.isFinite(duration)?'Duración del video: '+Math.round(duration)+' s.\n':'')+'Segmentos no interpretados: '+result.skipped+'. La exportación no garantiza cobertura completa. ¿Guardar TXT local?';
-    if(!confirm(message))return;
-    let granted=false;
+  let running=false,autoStarted=false;
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const identity=id=>location.pathname==='/watch'&&new URL(location.href).searchParams.get('v')===id;
+  async function exportNow(id,token=null){
+    if(running||!/^[-\w]{11}$/.test(id||''))return;
+    running=true;button.disabled=true;button.textContent='SIC · Buscando transcripción…';
+    let granted=false,claimed=false,lastPing=0;
     try{
+      if(token){
+        for(let i=0;i<10&&!claimed;i++){
+          const r=await chrome.runtime.sendMessage({type:'sic-study-claim',id,token});
+          claimed=r?.ok===true;if(!claimed)await wait(500);
+        }
+        if(!claimed)throw Error('Autorización de descarga no disponible. Puedes iniciar el estudio nuevamente.');
+      }
+      const valid=async()=>{
+        if(!identity(id))return false;
+        if(token&&Date.now()-lastPing>5000){
+          const r=await chrome.runtime.sendMessage({type:'sic-study-ping',id,token});
+          if(!r?.ok)return false;lastPing=Date.now();
+        }
+        const flex=document.querySelector('ytd-watch-flexy[video-id]');
+        return !flex||flex.getAttribute('video-id')===id;
+      };
+      const scrollBox=node=>{
+        for(let p=node?.parentElement;p;p=p.parentElement){
+          if(/auto|scroll/.test(getComputedStyle(p).overflowY)&&p.clientHeight>50&&p.scrollHeight>p.clientHeight+10)return p;
+          if(p.tagName==='YTD-ENGAGEMENT-PANEL-SECTION-LIST-RENDERER')break;
+        }
+        return null;
+      };
+      const result=await gatherStudy(document,{valid,wait,scrollBox,duration:()=>Number(document.querySelector('video.html5-main-video,video')?.duration)});
       const state=await chrome.runtime.sendMessage({type:'sic-study-export-begin'});
-      if(state?.ok!==true){alert('SIC se está actualizando. Intenta nuevamente después de refrescar esta página.');return;}
+      if(state?.ok!==true)throw Error('Actualización en curso. Vuelve a intentar.');
       granted=true;
-      if(new URL(location.href).searchParams.get('v')!==id){alert('Cambió el video. Vuelve a exportar.');return;}
+      if(!await valid())throw Error('Cambió el video. No se descargó el archivo.');
       const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
       const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }catch{alert('No se pudo exportar. Comprueba la versión de SIC y refresca esta página.');}
-    finally{if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}}
-
-  });
-  const sync=()=>{if(location.pathname==='/watch'){if(!button.isConnected)document.body.append(button);}else button.remove();};
+      button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos)';
+    }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;alert(e.message);}
+    finally{
+      if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}
+      if(claimed)try{await chrome.runtime.sendMessage({type:'sic-study-done',id,token});}catch{}
+      running=false;button.disabled=false;
+    }
+  }
+  button.addEventListener('click',()=>{void exportNow(new URL(location.href).searchParams.get('v'));});
+  const sync=()=>{
+    if(location.pathname!=='/watch'){button.remove();return;}
+    if(!button.isConnected)document.body.append(button);
+    const u=new URL(location.href),token=u.hash.match(/^#sic-study=([a-f0-9-]{36})$/i)?.[1];
+    if(token&&!autoStarted){autoStarted=true;void exportNow(u.searchParams.get('v'),token);}
+  };
   document.addEventListener('yt-navigate-finish',sync);sync();
 }

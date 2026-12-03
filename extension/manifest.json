@@ -22,7 +22,8 @@
       ],
       "js": [
         "transcript-core.js",
-        "youtube.js"
+        "youtube.js",
+        "study-export.js"
       ],
       "run_at": "document_idle"
     },

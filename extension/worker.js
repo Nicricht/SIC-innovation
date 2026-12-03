@@ -70,14 +70,87 @@ function frameVideo(frames,courseUrl){
  }
  return {ids:[...ids]};
 }
+// Some iframe players load the video after navigating to /embed/ without an ID.
+// Ask only those frames for the normal YouTube player title link, never private APIs.
+async function frameVideoWithUI(frames,courseUrl,tabId){
+ const result=frameVideo(frames,courseUrl);
+ if(result.error)return result;
+ const pending=frames.filter(frame=>{
+   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')return false;
+   try{const u=new URL(frame.url);return u.protocol==='https:'&&['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname)&&/^\/embed\/?$/.test(u.pathname);}catch{return false;}
+ });
+ if(!pending.length)return result;
+ const ids=new Set(result.ids);
+ let unresolved=0;
+ for(const frame of pending){
+   let r;
+   try{r=await chrome.tabs.sendMessage(tabId,{type:'sic-embed-id'},{frameId:frame.frameId});}catch{}
+   if(r?.url!==frame.url||!Array.isArray(r.ids)||!r.ids.length){unresolved++;continue;}
+   if(r.ids.some(id=>typeof id!=='string'||!/^[-\w]{11}$/.test(id))){unresolved++;continue;}
+   for(const id of r.ids)ids.add(id);
+ }
+ const latest=await chrome.webNavigation.getAllFrames({tabId});
+ if(!latest?.some(f=>f.frameId===0&&f.url===courseUrl))return {error:'CLASS_CHANGED'};
+ if(pending.some(f=>!latest.some(n=>n.frameId===f.frameId&&n.url===f.url&&(!f.documentId||n.documentId===f.documentId))))return {ids:[],unresolved:1};
+ return {ids:[...ids],unresolved};
+}
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
  const tabId=source(s);
  if(m?.type!=='sic-player-frames'||tabId===null||s.frameId!==0||m.url!==s.tab.url)return;
  (async()=>{
    try{
      const frames=await chrome.webNavigation.getAllFrames({tabId});
-     reply(frameVideo(frames||[],m.url));
+     reply(await frameVideoWithUI(frames||[],m.url,tabId));
    }catch{reply({error:'FRAME_ACCESS_UNAVAILABLE'});}
  })();
  return true;
 });
+
+// SIC live updater: the native host applies only a previously CI-verified local package.
+// Never reload a course tab or allow a new SIC operation during the short apply window.
+function createLiveUpdater(api, hasJobs){
+ let applying=false;
+ const HOST='com.nicricht.sic_updater';
+ const ALARM='sic-live-update';
+ const origin='https://innovacien.com/cursos/';
+ function newer(a,b){
+   if(!/^\d+\.\d+\.\d+$/.test(a||'')||!/^\d+\.\d+\.\d+$/.test(b||''))return false;
+   const x=a.split('.').map(Number),y=b.split('.').map(Number);
+   for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
+   return false;
+ }
+ async function tick(){
+   if(applying||hasJobs())return 'busy';
+   applying=true;
+   try{
+     const tabs=await api.tabs.query({url:origin+'*'});
+     // A course tab may contain unsaved manual work, even if SIC is idle.
+     if(tabs.length||hasJobs())return 'course-open';
+     const version=api.runtime.getManifest().version;
+     const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
+     if(response?.ok===true&&newer(response.version,version)){
+       api.runtime.reload();
+       return 'reloading';
+     }
+     return 'unchanged';
+   }catch{return 'deferred';}
+   finally{applying=false;}
+ }
+ function allowOperation(message,sender,reply){
+   if(message?.type!=='sic-operation-start'||sender.id!==api.runtime.id||
+      sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
+   reply({ok:!applying});
+ }
+ async function ensureAlarm(){
+   try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}
+ }
+ function start(){
+   api.runtime.onMessage.addListener(allowOperation);
+   api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)void tick();});
+   api.runtime.onStartup.addListener(()=>{void ensureAlarm();});
+   api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
+   void ensureAlarm();
+ }
+ return {tick,allowOperation,start};
+}
+if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();

@@ -15,4 +15,19 @@ jobs:
       - run: node tests/core.test.cjs
       - run: node tests/recovery.test.cjs
       - run: node --check extension/transcript-core.js && node tests/transcript.test.cjs
+      - run: node --check extension/study-export.js && node tests/study-export.test.cjs
+      - run: node tests/live-update.test.cjs
       - run: python -m py_compile bridge/sic_puente_v2.py
+
+  updater-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and run updater self-tests in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/SIC-Actualizar.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          & .\tools\SIC-Actualizar.ps1 -Mode SelfTest

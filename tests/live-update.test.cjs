@@ -1,0 +1,23 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('extension/worker.js','utf8');
+const start=source.indexOf('function createLiveUpdater(');
+const end=source.indexOf('\nif(chrome.alarms',start);
+assert.ok(start>=0&&end>start);
+const ctx=vm.createContext({});
+vm.runInContext(source.slice(start,end),ctx);
+(async()=>{
+ let tabs=[],jobs=false,calls=0,reloads=0,reply={ok:true,version:'0.4.13'},release;
+ const api={tabs:{query:async()=>tabs},runtime:{id:'id',getManifest:()=>({version:'0.4.12'}),sendNativeMessage:async(host,req)=>{calls++;assert.equal(host,'com.nicricht.sic_updater');assert.equal(req.op,'apply');assert.equal(req.version,'0.4.12');return release?await new Promise(r=>{release=r;}):reply;},reload:()=>{reloads++;}}};
+ const u=ctx.createLiveUpdater(api,()=>jobs);
+ tabs=[{}];assert.equal(await u.tick(),'course-open');assert.equal(calls,0);
+ tabs=[];jobs=true;assert.equal(await u.tick(),'busy');assert.equal(calls,0);jobs=false;
+ let allowed;const sender={id:'id',frameId:0,tab:{url:'https://innovacien.com/cursos/test'}};
+ u.allowOperation({type:'sic-operation-start'},sender,r=>{allowed=r.ok;});assert.equal(allowed,true);
+ reply={ok:true,version:'0.4.12'};assert.equal(await u.tick(),'unchanged');assert.equal(reloads,0);
+ reply={ok:false,version:'0.4.13'};assert.equal(await u.tick(),'unchanged');assert.equal(reloads,0);
+ reply={ok:true,version:'0.4.13'};release=true;const running=u.tick();await Promise.resolve();
+ u.allowOperation({type:'sic-operation-start'},sender,r=>{allowed=r.ok;});assert.equal(allowed,false);
+ assert.equal(await u.tick(),'busy');release(reply);
+ assert.equal(await running,'reloading');assert.equal(reloads,1);
+ console.log('Live update tests: course protection, busy gate, version and reload OK');
+})().catch(e=>{console.error(e);process.exitCode=1;});

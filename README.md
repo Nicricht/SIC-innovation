@@ -2,6 +2,11 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
+## Entrega 0.4.20 (candidato)
+En Chrome, abre la clase y pulsa **Iniciar · Obtener transcripción TXT**. El panel usa el extractor de estudio de 0.4.19, abre YouTube, recoge subtítulos disponibles, solicita el TXT y reporta el resultado al panel. Si existen varios candidatos, pide elegir y verificar el título; si hay saltos, conserva la advertencia. No confirma el archivo físico: verifica la descarga del navegador. Puedes cerrar la pestaña de YouTube para interrumpir la extracción antes de solicitar el TXT. Las herramientas de versión, actualización y diagnóstico están bajo un desplegable. No se inicia ni responde un cuestionario desde este panel, ni se transfieren textos a Groq. No requiere F12, PowerShell o puente para obtener la transcripción cuando la extensión ya está instalada.
+
+Alcance de entrega: transcripción y exportación local por clase, no recorrido automático de varias clases ni resumen generativo. La sección histórica de versiones describe funciones de prototipos anteriores; no es una promesa de disponibilidad en este panel. Pruebas sintéticas en GitHub Actions; la nueva interfaz requiere comprobación real.
+
 ## Componentes
 - `console/SIC_Prueba_Consola.js`: prueba F12, modo de extracción por defecto, transcripción manual autorizada.
 - `extension/`: adaptación de la prueba de consola, con captura de la interfaz pública de YouTube y respaldo manual. No es una versión certificada.

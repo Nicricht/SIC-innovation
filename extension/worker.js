@@ -187,6 +187,57 @@ function createLiveUpdater(api, hasJobs){
    api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
    void ensureAlarm();
  }
- return {tick,allowOperation,guardStudyExport,start};
+ return {tick,allowOperation,guardStudyExport,start,isApplying:()=>applying};
 }
-if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();
+
+// Separate, user-initiated study workflow. Tickets are bound to the tab created
+// by this extension, never to an arbitrary YouTube URL or quiz operation.
+function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
+ const tickets=new Map();
+ const validId=id=>typeof id==='string'&&/^[-\w]{11}$/.test(id);
+ function prune(){for(const [key,t] of tickets)if(t.until<=now())tickets.delete(key);}
+ function busy(){prune();return tickets.size>0;}
+ function from(sender){
+   if(sender.id!==api.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id))return null;
+   try{return new URL(sender.url||sender.tab.url);}catch{return null;}
+ }
+ function handle(m,s,reply){
+   const url=from(s);if(!url||url.protocol!=='https:')return;
+   prune();
+   if(m?.type==='sic-study-launch'){
+     if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
+     if(!validId(m.id)||!canStart()||[...tickets.values()].some(t=>t.source===s.tab.id)){reply({ok:false});return;}
+     const token=nonce(),t={source:s.tab.id,tab:null,id:m.id,claimed:false,until:now()+120000};
+     tickets.set(token,t);
+     void (async()=>{
+       try{
+         const tab=await api.tabs.create({url:'https://www.youtube.com/watch?v='+t.id+'#sic-study='+token,active:true});
+         if(!Number.isInteger(tab.id))throw Error('No tab');
+         t.tab=tab.id;reply({ok:true});
+       }catch{tickets.delete(token);reply({ok:false});}
+     })();
+     return true;
+   }
+   if(!['sic-study-claim','sic-study-ping','sic-study-done'].includes(m?.type)||url.origin!=='https://www.youtube.com'||url.pathname!=='/watch')return;
+   const t=tickets.get(m.token);
+   if(!t||t.tab!==s.tab.id||t.id!==url.searchParams.get('v')||t.id!==m.id){reply({ok:false});return;}
+   if(m.type==='sic-study-claim'){
+     if(t.claimed){reply({ok:false});return;}
+     t.claimed=true;reply({ok:true});return;
+   }
+   if(!t.claimed){reply({ok:false});return;}
+   if(m.type==='sic-study-done')tickets.delete(m.token);
+   reply({ok:true});
+ }
+ function start(){
+   api.runtime.onMessage.addListener(handle);
+   api.tabs.onRemoved.addListener(id=>{for(const [key,t] of tickets)if(t.tab===id)tickets.delete(key);});
+ }
+ return {busy,handle,start};
+}
+if(chrome.alarms&&chrome.runtime.sendNativeMessage){
+ let updater;
+ const study=createStudyLaunch(chrome,()=>crypto.randomUUID(),()=>!updater?.isApplying());
+ updater=createLiveUpdater(chrome,()=>jobs.size>0||study.busy());
+ study.start();updater.start();
+}

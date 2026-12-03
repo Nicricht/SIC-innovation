@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SIC Asistente local",
-  "version": "0.4.15",
+  "version": "0.4.16",
   "description": "Asistente local experimental con modo de extracción inicial.",
   "background": {
     "service_worker": "worker.js"

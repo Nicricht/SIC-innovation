@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.23 (candidato): recuperar detección del reproductor embebido
+## 0.4.24 (candidato): extracción rápida de subtítulos
+Lectura directa del DOM sin desplazamiento cuando los extremos y la estabilidad son suficientes. Dos comprobaciones de 150 ms en lugar de 750 ms; desplazamiento de 85 % de la altura con solapamiento solo si faltan segmentos. Si el DOM tarda en actualizarse, se espera hasta 750 ms antes de seguir. Se conserva validación de identidad, cobertura, deduplicación y aviso de saltos. En listas virtualizadas, se completa el recorrido tras volver al inicio. La mejora de espera es sintética; velocidad real depende de YouTube y Chrome. Sin cambios al flujo de evaluaciones ni al actualizador.
+
+## 0.4.23 (histórico): recuperar detección del reproductor embebido
 Si el documento Flutter no ofrece ningún candidato de YouTube, el botón Iniciar consulta el detector de marcos existente del worker, limitado a la clase actual. Exige un único ID estable en tres muestras y rechaza marcos ambiguos o cambios de clase. Mantiene la extracción de subtítulos y las restricciones de evaluación existentes. La prueba de Chrome real de la clase 26 sigue pendiente; la captura de pantalla solo confirma el error anterior.
 
 ## 0.4.22 (histórico): captura local concurrente

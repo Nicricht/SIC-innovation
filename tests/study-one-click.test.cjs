@@ -55,8 +55,19 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  const result=await gatherStudy(doc,{valid:async()=>loading-->0?'loading':'ready',wait:async()=>{},scrollBox:()=>null,duration:()=>120});
  assert.equal(clicks,2);assert.equal(result.rows.length,7);assert.equal(coverage(result.rows,120),true);assert.equal(coverage(result.rows,300),false);
  const box={scrollTop:800,clientHeight:100,scrollHeight:5000};
- const full=await gatherStudy(doc,{valid:async()=> 'ready',wait:async()=>{},scrollBox:()=>box,duration:()=>120});
+ const fastWaits=[];
+ const full=await gatherStudy(doc,{valid:async()=> 'ready',wait:async ms=>fastWaits.push(ms),scrollBox:()=>box,duration:()=>120});
  assert.equal(full.rows.length,7);assert.equal(box.scrollTop,800);
+ assert.deepEqual(fastWaits,[150,150],'direct DOM path must not scroll or wait 750 ms');
+ // Synthetic virtualized transcript: delayed repaint after each move.
+ const timeline=Array.from({length:30},(_,i)=>i*10);
+ let pos=170,rendered=170,delay=0,scrolls=0;
+ const virtualBox={clientHeight:100,scrollHeight:300,get scrollTop(){return pos;},set scrollTop(v){pos=Math.min(200,Math.max(0,v));delay=2;scrolls++;}};
+ const makeRow=sec=>({closest:()=>null,parentElement:null,querySelector:s=>({textContent:s.includes('Timestamp')?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):line})});
+ const virtualDoc={querySelectorAll:()=>timeline.slice(Math.floor(rendered/10),Math.floor(rendered/10)+10).map(makeRow),querySelector:()=>makeRow(0)};
+ const virtual=await gatherStudy(virtualDoc,{valid:async()=>true,wait:async()=>{if(delay&&!--delay)rendered=pos;},scrollBox:()=>virtualBox,duration:300});
+ assert.equal(virtual.rows.length,30,'all virtual rows captured despite delayed repaint');
+ assert.ok(scrolls>=3);assert.equal(pos,200);
  // Synthetic long-class fixture: two long caption gaps and matching endpoints.
  const secs=[0,10,20,30,40,50,60,70,80,90,100,1210,1220,1230,1240,1250,1260,1270,1280,2200,2210,2220,2230,2240,2250,2260];
  const longRows=secs.map(sec=>({sec,text:line}));

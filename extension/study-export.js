@@ -27,12 +27,12 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
     if(location.pathname!=='/watch') return;
     const id=new URL(location.href).searchParams.get('v');
     const flex=document.querySelector('ytd-watch-flexy[video-id]');
-    if(!/^[\\w-]{11}$/.test(id||'')||(flex&&flex.getAttribute('video-id')!==id)){alert('El video está cambiando. Vuelve a intentarlo.');return;}
+    if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||(flex&&flex.getAttribute('video-id')!==id)){alert('El video está cambiando. Vuelve a intentarlo.');return;}
     const result=collectStudyRows(document);
     if(!result.rows.length){alert('Abre Mostrar transcripción en YouTube y vuelve a pulsar el botón.');return;}
     const duration=Number(document.querySelector('video.html5-main-video,video')?.duration);
     const first=result.rows[0].sec,last=result.rows.at(-1).sec;
-    const message='Exportar '+result.rows.length+' segmentos visibles ('+result.text.length+' caracteres).\\nInicio: '+first+' s; último segmento: '+last+' s.\\n'+(Number.isFinite(duration)?'Duración del video: '+Math.round(duration)+' s.\\n':'')+'Segmentos no interpretados: '+result.skipped+'. La exportación no garantiza cobertura completa. ¿Guardar TXT local?';
+    const message='Exportar '+result.rows.length+' segmentos visibles ('+result.text.length+' caracteres).\nInicio: '+first+' s; último segmento: '+last+' s.\n'+(Number.isFinite(duration)?'Duración del video: '+Math.round(duration)+' s.\n':'')+'Segmentos no interpretados: '+result.skipped+'. La exportación no garantiza cobertura completa. ¿Guardar TXT local?';
     if(!confirm(message))return;
     const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

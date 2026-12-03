@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.14';
+  const VERSION='0.4.15';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -255,7 +255,7 @@ function mark(next,code='OK',count=0){stage=next;lastCode=code;events.push(R.eve
 async function pause(ms){for(let elapsed=0;elapsed<ms;elapsed+=250){check();await wait(Math.min(250,ms-elapsed));}}
 
 const host=document.createElement('div');host.id='sic-extension-panel';host.style.cssText='position:fixed;z-index:2147483647;left:12px;bottom:75px;width:265px;max-width:95vw';document.documentElement.append(host);
-const root=host.attachShadow({mode:'closed'});root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26}#stop{background:#344962;color:white}button:disabled{opacity:.45}#log{white-space:pre-wrap;max-height:155px;overflow:auto;margin-top:9px;font-size:12px;color:#c9ddf5}label{display:block;font-size:11px;margin:8px 0;color:#e1e8f5}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:11px;color:#a6c3ef;margin-bottom:6px}</style><section><header>SIC · Asistente local <button id="min">−</button></header><div id="body"><div id="status">Listo · extensión · puente Python v2</div><label><input type="checkbox" id="consent"> Tengo autorización para automatizar estas evaluaciones con IA, enviar el material necesario a Groq y enviar respuestas verificadas.</label><label><input type="checkbox" id="dry" checked> Solo probar extracción; no seleccionar ni enviar.</label><button id="go">Iniciar</button> <button id="stop" disabled>Detener</button> <button id="diag" style="margin-top:5px">Diagnóstico</button> <button id="version" style="margin-top:5px">Versión</button> <button id="testTrans" style="margin-top:5px">Probar transcripción</button><div id="log" aria-live="polite"></div></div></section>`;
+const root=host.attachShadow({mode:'closed'});root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26}#stop{background:#344962;color:white}button:disabled{opacity:.45}#log{white-space:pre-wrap;max-height:155px;overflow:auto;margin-top:9px;font-size:12px;color:#c9ddf5}label{display:block;font-size:11px;margin:8px 0;color:#e1e8f5}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:11px;color:#a6c3ef;margin-bottom:6px}</style><section><header>SIC · Asistente local <button id="min">−</button></header><div id="body"><div id="status">Listo · extensión · puente Python v2</div><label><input type="checkbox" id="consent"> Tengo autorización para automatizar estas evaluaciones con IA, enviar el material necesario a Groq y enviar respuestas verificadas.</label><label><input type="checkbox" id="dry" checked> Solo probar extracción; no seleccionar ni enviar.</label><button id="go">Iniciar</button> <button id="stop" disabled>Detener</button> <button id="diag" style="margin-top:5px">Diagnóstico</button> <button id="version" style="margin-top:5px">Versión</button> <button id="updateNow" style="margin-top:5px">Actualizar ahora</button> <button id="testTrans" style="margin-top:5px">Probar transcripción</button><div id="log" aria-live="polite"></div></div></section>`;
 const $=id=>root.getElementById(id);$('min').onclick=()=>{$('body').hidden=!$('body').hidden;$('min').textContent=$('body').hidden?'+':'−';};
 function log(t){$('status').textContent=t;if(running&&['opening','extracting'].includes(stage)){host.style.top='8px';host.style.bottom='auto';host.style.width='225px';$('body').hidden=true;$('min').textContent='+';let badge=root.getElementById('compactStatus');if(!badge){badge=document.createElement('div');badge.id='compactStatus';badge.style.cssText='font-size:11px;color:#a6c3ef;pointer-events:none';root.querySelector('header').after(badge);}badge.textContent=t;let stop=root.getElementById('compactStop');if(!stop){stop=document.createElement('button');stop.id='compactStop';stop.textContent='Detener';stop.style.cssText='margin-top:4px;background:#344962;color:white;padding:4px 8px';stop.onclick=()=>$('stop').click();badge.after(stop);}}else{host.style.top='auto';host.style.bottom='75px';host.style.width='265px';root.getElementById('compactStatus')?.remove();root.getElementById('compactStop')?.remove();$('body').hidden=false;$('min').textContent='−';}$('log').textContent=($('log').textContent+'\n'+t).trim().slice(-2000);$('log').scrollTop=$('log').scrollHeight;}
 let layoutEpoch=0,activeLayout=null;
@@ -284,7 +284,34 @@ async function runStableClass(){
 
 $('diag').onclick=()=>{const p=saved();const data={version:R.VERSION,stage,lastCode,calls:sessionCalls,uncertain:uncertain||!!p?.uncertain,events:events.slice(),checkpoint:p?{stage:p.stage,dry:p.dry,active:p.active,uncertain:p.uncertain,resumes:p.resumes}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='sic-diagnostico.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 
-$('version').onclick=async()=>{try{const r=await chrome.runtime.sendMessage({type:'sic-version'});const newer=R.compareVersion(r?.version,R.VERSION);if(newer===1){log('Nueva versión '+r.version+' disponible. Revisa GitHub; no se ejecutará código remoto.');const a=document.createElement('a');a.href='https://github.com/Nicricht/SIC-innovation/tree/dev/sic-asistente';a.target='_blank';a.rel='noopener noreferrer';a.textContent='Abrir repositorio';a.style.color='#9ad8ff';$('log').append(document.createElement('br'),a);}else if(newer!==null)log('Versión local '+R.VERSION+' actualizada en la rama de desarrollo.');else log('No se pudo verificar la versión.');}catch{log('No se pudo comprobar la versión.');}};
+// Update coordination only; no course interaction or answer handling.
+let updateInstalled=false;
+chrome.runtime.onMessage.addListener((m,sender,reply)=>{
+ if(sender.id!==chrome.runtime.id)return;
+ if(m?.type==='sic-update-idle'){
+   const prior=saved();
+   reply({version:R.VERSION,idle:!running&&!uncertain&&!prior?.uncertain&&!prior?.active&&!updateInstalled});
+ }
+ if(m?.type==='sic-update-installed'&&R.compareVersion(m.version,R.VERSION)===1){
+   updateInstalled=true;
+   for(const b of root.querySelectorAll('button'))b.disabled=true;
+   $('status').textContent='SIC '+m.version+' instalada. El curso permanece abierto. Cuando quieras usar las funciones nuevas, refresca esta página.';
+   log('Actualización instalada; no se recargará el curso automáticamente.');
+   reply({ok:true});
+ }
+});
+$('updateNow').onclick=async()=>{
+ if(running||updateInstalled){log('SIC está ocupada o ya se actualizó.');return;}
+ $('updateNow').disabled=true;
+ try{
+   log('Comprobando paquete verificado, sin cerrar ni recargar el curso…');
+   const r=await chrome.runtime.sendMessage({type:'sic-update-now'});
+   const messages={'busy':'Hay una operación activa. La actualización se aplaza.','course-busy':'Otra pestaña de SIC está ocupada.','course-unreachable':'Una pestaña de SIC no pudo confirmar su estado.','course-changed':'Cambió una pestaña; vuelve a comprobar.','unchanged':'No hay una actualización verificada preparada todavía.','deferred':'Actualización aplazada por el sistema local.','reloading':'Actualización instalada. Refresca esta página cuando quieras usar la versión nueva.'};
+   log(messages[r?.status]||'Comprueba la versión instalada en Chrome.');
+ }catch{if(!updateInstalled)log('Comprueba si Chrome instaló la nueva versión.');}
+ finally{if(!updateInstalled)$('updateNow').disabled=false;}
+};
+$('version').onclick=async()=>{try{const r=await chrome.runtime.sendMessage({type:'sic-version'});const newer=R.compareVersion(r?.version,R.VERSION);if(newer===1){log('Nueva versión '+r.version+' disponible. El actualizador instalará el paquete verificado cuando SIC esté inactiva.');const a=document.createElement('a');a.href='https://github.com/Nicricht/SIC-innovation/tree/dev/sic-asistente';a.target='_blank';a.rel='noopener noreferrer';a.textContent='Abrir repositorio';a.style.color='#9ad8ff';$('log').append(document.createElement('br'),a);}else if(newer!==null)log('Versión local '+R.VERSION+' actualizada en la rama de desarrollo.');else log('No se pudo verificar la versión.');}catch{log('No se pudo comprobar la versión.');}};
 
 function downloadStudy(text,qs=[]){
  const lines=['SIC · Material de estudio','Clase '+(currentNumber()??'actual'),'','TRANSCRIPCIÓN',text];

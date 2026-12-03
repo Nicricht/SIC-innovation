@@ -110,6 +110,8 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 // Never reload a course tab or allow a new SIC operation during the short apply window.
 function createLiveUpdater(api, hasJobs){
  let applying=false;
+ const exports=new Map();
+ function exportBusy(){for(const [id,until] of exports)if(until<=Date.now())exports.delete(id);return exports.size>0;}
  const HOST='com.nicricht.sic_updater';
  const ALARM='sic-live-update';
  const origin='https://innovacien.com/cursos/';
@@ -119,16 +121,34 @@ function createLiveUpdater(api, hasJobs){
    for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
    return false;
  }
+ async function requestTab(id,message){
+   let timer;
+   try{
+     return await Promise.race([
+       api.tabs.sendMessage(id,message,{frameId:0}),
+       new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);})
+     ]);
+   }catch{return null;}finally{clearTimeout(timer);}
+ }
  async function tick(){
-   if(applying||hasJobs())return 'busy';
+   if(applying||hasJobs()||exportBusy())return 'busy';
    applying=true;
    try{
      const tabs=await api.tabs.query({url:origin+'*'});
-     // A course tab may contain unsaved manual work, even if SIC is idle.
-     if(tabs.length||hasJobs())return 'course-open';
      const version=api.runtime.getManifest().version;
+     // All open course contexts must explicitly report idle. Old/unreachable
+     // contexts fail closed. Never reload the actual course page.
+     for(const tab of tabs){
+       if(!Number.isInteger(tab.id))return 'course-unreachable';
+       const state=await requestTab(tab.id,{type:'sic-update-idle'});
+       if(state?.version!==version||state?.idle!==true)return state?.version===version?'course-busy':'course-unreachable';
+     }
+     const latest=await api.tabs.query({url:origin+'*'});
+     if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url)))return 'course-changed';
+     if(hasJobs()||exportBusy())return 'busy';
      const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
      if(response?.ok===true&&newer(response.version,version)){
+       await Promise.all(tabs.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
        api.runtime.reload();
        return 'reloading';
      }
@@ -137,20 +157,36 @@ function createLiveUpdater(api, hasJobs){
    finally{applying=false;}
  }
  function allowOperation(message,sender,reply){
-   if(message?.type!=='sic-operation-start'||sender.id!==api.runtime.id||
-      sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
-   reply({ok:!applying});
+   if(sender.id!==api.runtime.id||sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
+   if(message?.type==='sic-operation-start'){reply({ok:!applying});return;}
+   if(message?.type==='sic-update-now'){
+     void tick().then(status=>reply({status}),()=>reply({status:'deferred'}));
+     return true;
+   }
+ }
+ function guardStudyExport(message,sender,reply){
+   if(sender.id!==api.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id))return;
+   let url;try{url=new URL(sender.url||sender.tab.url);}catch{return;}
+   if(url.origin!=='https://www.youtube.com'||url.pathname!=='/watch')return;
+   if(message?.type==='sic-study-export-begin'){
+     if(applying||(exportBusy()&&exports.has(sender.tab.id))){reply({ok:false});return;}
+     exports.set(sender.tab.id,Date.now()+15000);reply({ok:true});
+   }else if(message?.type==='sic-study-export-end'){
+     exports.delete(sender.tab.id);reply({ok:true});
+   }
  }
  async function ensureAlarm(){
    try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}
  }
  function start(){
    api.runtime.onMessage.addListener(allowOperation);
+   api.runtime.onMessage.addListener(guardStudyExport);
+   api.tabs.onRemoved.addListener(id=>exports.delete(id));
    api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)void tick();});
    api.runtime.onStartup.addListener(()=>{void ensureAlarm();});
    api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
    void ensureAlarm();
  }
- return {tick,allowOperation,start};
+ return {tick,allowOperation,guardStudyExport,start};
 }
 if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();

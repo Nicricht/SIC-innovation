@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.15';
+  const VERSION='0.4.16';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14','0.4.15',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }

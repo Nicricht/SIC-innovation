@@ -54,43 +54,63 @@ function videoState(href,playerId,expected){
   }catch{return 'changed';}
 }
 async function gatherStudy(doc,env){
+  const FAST=150, SLOW=750, MAX_WAIT=75000;
   let expanded=false,opened=false,stable=0,signature='',rewound=false;
+  let pendingScroll=null,spent=0,idle=0;
   const map=new Map();
-  for(let i=0;i<100;i++){
+  const pause=async ms=>{spent+=ms;await env.wait(ms);};
+  for(let i=0;i<500&&spent<MAX_WAIT;i++){
     const state=await env.valid();
     if(state==='loading'){
-      // Never mix transcript rows from different player identities.
-      map.clear();stable=0;signature='';rewound=false;opened=false;expanded=false;
-      await env.wait(750);continue;
+      map.clear();stable=0;signature='';rewound=false;opened=false;expanded=false;pendingScroll=null;idle++;
+      await pause(idle<8?FAST:SLOW);continue;
     }
     if(state!==true&&state!=='ready')throw Error('Cambió el video o venció la autorización.');
     const result=collectStudyRows(doc);
     if(result.rows.length){
       const node=doc.querySelector('transcript-segment-view-model,yt-transcript-segment-view-model,ytd-transcript-segment-renderer');
       const box=env.scrollBox(node);
+      const localSig=JSON.stringify(result.rows);
       for(const row of result.rows)map.set(row.sec+'\n'+row.text,row);
       const rows=[...map.values()].sort((a,b)=>a.sec-b.sec);
       const text=rows.map(r=>r.text).join('\n');
       if(text.length>1000000)throw Error('Transcripción demasiado extensa.');
-      const atEnd=!box||box.scrollTop+box.clientHeight>=box.scrollHeight-6;
       const details=coverageDetails(rows,env.duration());
-      const complete=details.endpoints;
-      const sig=rows.length+':'+rows.at(-1).sec+':'+text.length;
-      stable=sig===signature?stable+1:0;signature=sig;
-      // Modern YouTube often renders every transcript row even when scrolled
-      // to the current playback position. Do not require scrolling to the end.
-      if(complete&&stable>=2)return {rows,text,details};
-      if(!complete&&box&&!rewound){rewound=true;box.scrollTop=0;await env.wait(500);continue;}
-      if(!complete&&box&&!atEnd)box.scrollTop+=Math.max(50,Math.floor(box.clientHeight*.6));
-    }else{
-      const control=findTranscriptControl(doc);
-      if(control&&!opened){control.click();opened=true;}
-      else if(!expanded){
-        const more=doc.querySelector('ytd-watch-metadata #expand,ytd-watch-metadata ytd-text-inline-expander #expand');
-        if(more&&more.getBoundingClientRect().width>0&&more.getBoundingClientRect().height>0){more.click();expanded=true;}
+      const atEnd=!box||box.scrollTop+box.clientHeight>=box.scrollHeight-6;
+      // After moving a virtualized list, allow delayed DOM changes before
+      // moving again; never skip unseen windows by repeatedly scrolling stale rows.
+      if(pendingScroll){
+        if(localSig===pendingScroll.sig&&pendingScroll.waited<SLOW){
+          pendingScroll.waited+=FAST;await pause(FAST);continue;
+        }
+        pendingScroll=null;stable=0;signature='';
       }
+      // Fast path: the DOM already contains the whole visible transcript.
+      // After a rewind, finish the forward traversal before claiming coverage.
+      const complete=details.endpoints&&(!rewound||atEnd);
+      const sig=JSON.stringify(rows);
+      stable=sig===signature?stable+1:0;signature=sig;
+      if(complete&&stable>=2)return {rows,text,details};
+      if(!complete&&box&&!rewound){
+        rewound=true;stable=0;signature='';
+        pendingScroll={sig:localSig,waited:FAST};
+        box.scrollTop=0;await pause(FAST);continue;
+      }
+      if(!complete&&box&&!atEnd){
+        stable=0;signature='';
+        pendingScroll={sig:localSig,waited:FAST};
+        box.scrollTop+=Math.max(1,Math.floor(box.clientHeight*.85));
+        await pause(FAST);continue;
+      }
+      await pause(complete?FAST:SLOW);continue;
     }
-    await env.wait(750);
+    const control=findTranscriptControl(doc);
+    if(control&&!opened){control.click();opened=true;idle=0;}
+    else if(!expanded){
+      const more=doc.querySelector('ytd-watch-metadata #expand,ytd-watch-metadata ytd-text-inline-expander #expand');
+      if(more&&more.getBoundingClientRect().width>0&&more.getBoundingClientRect().height>0){more.click();expanded=true;idle=0;}
+    }
+    idle++;await pause(idle<8?FAST:SLOW);
   }
   throw Error('No se obtuvo una transcripción con cobertura suficiente. No se descargó un TXT incompleto.');
 }

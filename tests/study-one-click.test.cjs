@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const {gatherStudy,coverage,findTranscriptControl,videoState}=require('../extension/study-export.js');
+const {gatherStudy,coverage,findTranscriptControl,videoState,coverageDetails,readDuration}=require('../extension/study-export.js');
 const source=fs.readFileSync('extension/worker.js','utf8');
 const start=source.indexOf('function createStudyLaunch('),end=source.indexOf('\nif(chrome.alarms',start);
 assert.ok(start>=0&&end>start);
@@ -43,6 +43,19 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  const box={scrollTop:800,clientHeight:100,scrollHeight:5000};
  const full=await gatherStudy(doc,{valid:async()=> 'ready',wait:async()=>{},scrollBox:()=>box,duration:()=>120});
  assert.equal(full.rows.length,7);assert.equal(box.scrollTop,800);
+ // Synthetic long-class fixture: two long caption gaps and matching endpoints.
+ const secs=[0,10,20,30,40,50,60,70,80,90,100,1210,1220,1230,1240,1250,1260,1270,1280,2200,2210,2220,2230,2240,2250,2260];
+ const longRows=secs.map(sec=>({sec,text:line}));
+ assert.equal(coverage(longRows,2267),true);
+ assert.equal(coverageDetails(longRows,2267).longGaps,2);
+ assert.equal(coverageDetails(longRows,2267).maxGap,1110);
+ assert.equal(coverage(longRows,2600),false);
+ const gapDom=secs.map(sec=>({closest:()=>null,parentElement:null,querySelector:s=>({textContent:s.includes('Timestamp')?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):line})}));
+ const gapDoc={querySelectorAll:()=>gapDom,querySelector:()=>gapDom[0]};
+ const gapped=await gatherStudy(gapDoc,{valid:async()=>true,wait:async()=>{},scrollBox:()=>null,duration:()=>2267});
+ assert.equal(gapped.rows.length,secs.length);assert.equal(gapped.details.longGaps,2);
+ assert.equal(readDuration({querySelector:s=>s.startsWith('video')?{duration:NaN}:{textContent:'3:35:17'}}),12917);
+ assert.equal(readDuration({querySelector:()=>null}),NaN);
  assert.equal(findTranscriptControl({querySelectorAll:()=>[]}),null);
  await assert.rejects(gatherStudy(doc,{valid:async()=>false,wait:async()=>{},scrollBox:()=>null,duration:()=>120}),/Cambió/);
  await assert.rejects(gatherStudy(doc,{valid:async()=>true,wait:async()=>{},scrollBox:()=>null,duration:()=>300}),/incompleto/);

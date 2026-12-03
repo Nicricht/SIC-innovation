@@ -119,16 +119,34 @@ function createLiveUpdater(api, hasJobs){
    for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
    return false;
  }
+ async function requestTab(id,message){
+   let timer;
+   try{
+     return await Promise.race([
+       api.tabs.sendMessage(id,message,{frameId:0}),
+       new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);})
+     ]);
+   }catch{return null;}finally{clearTimeout(timer);}
+ }
  async function tick(){
    if(applying||hasJobs())return 'busy';
    applying=true;
    try{
      const tabs=await api.tabs.query({url:origin+'*'});
-     // A course tab may contain unsaved manual work, even if SIC is idle.
-     if(tabs.length||hasJobs())return 'course-open';
      const version=api.runtime.getManifest().version;
+     // All open course contexts must explicitly report idle. Old/unreachable
+     // contexts fail closed. Never reload the actual course page.
+     for(const tab of tabs){
+       if(!Number.isInteger(tab.id))return 'course-unreachable';
+       const state=await requestTab(tab.id,{type:'sic-update-idle'});
+       if(state?.version!==version||state?.idle!==true)return state?.version===version?'course-busy':'course-unreachable';
+     }
+     const latest=await api.tabs.query({url:origin+'*'});
+     if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url)))return 'course-changed';
+     if(hasJobs())return 'busy';
      const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
      if(response?.ok===true&&newer(response.version,version)){
+       await Promise.all(tabs.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
        api.runtime.reload();
        return 'reloading';
      }
@@ -137,9 +155,12 @@ function createLiveUpdater(api, hasJobs){
    finally{applying=false;}
  }
  function allowOperation(message,sender,reply){
-   if(message?.type!=='sic-operation-start'||sender.id!==api.runtime.id||
-      sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
-   reply({ok:!applying});
+   if(sender.id!==api.runtime.id||sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
+   if(message?.type==='sic-operation-start'){reply({ok:!applying});return;}
+   if(message?.type==='sic-update-now'){
+     void tick().then(status=>reply({status}),()=>reply({status:'deferred'}));
+     return true;
+   }
  }
  async function ensureAlarm(){
    try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}

@@ -30,25 +30,43 @@ function coverage(rows,duration){
   const gap=rows.reduce((n,r,i)=>i?Math.max(n,r.sec-rows[i-1].sec):n,0);
   return chars>=300&&rows[0].sec<=tolerance&&rows.at(-1).sec>=duration-tolerance&&rows.at(-1).sec<=duration+5&&gap<=Math.max(120,tolerance*2);
 }
+// The URL is authoritative for cancellation. YouTube's SPA can expose a stale,
+// empty or not-yet-mounted player while the requested video is loading.
+function videoState(href,playerId,expected){
+  try{
+    const u=new URL(href);
+    if(u.origin!=='https://www.youtube.com'||u.pathname!=='/watch'||u.searchParams.get('v')!==expected)return 'changed';
+    return playerId===expected?'ready':'loading';
+  }catch{return 'changed';}
+}
 async function gatherStudy(doc,env){
   let expanded=false,opened=false,stable=0,signature='',rewound=false;
   const map=new Map();
-  for(let i=0;i<60;i++){
-    if(!await env.valid())throw Error('Cambió el video o venció la autorización.');
+  for(let i=0;i<100;i++){
+    const state=await env.valid();
+    if(state==='loading'){
+      // Never mix transcript rows from different player identities.
+      map.clear();stable=0;signature='';rewound=false;opened=false;expanded=false;
+      await env.wait(750);continue;
+    }
+    if(state!==true&&state!=='ready')throw Error('Cambió el video o venció la autorización.');
     const result=collectStudyRows(doc);
     if(result.rows.length){
       const node=doc.querySelector('transcript-segment-view-model,yt-transcript-segment-view-model,ytd-transcript-segment-renderer');
       const box=env.scrollBox(node);
-      if(box&&!rewound){rewound=true;box.scrollTop=0;await env.wait(500);continue;}
       for(const row of result.rows)map.set(row.sec+'\n'+row.text,row);
       const rows=[...map.values()].sort((a,b)=>a.sec-b.sec);
       const text=rows.map(r=>r.text).join('\n');
       if(text.length>1000000)throw Error('Transcripción demasiado extensa.');
       const atEnd=!box||box.scrollTop+box.clientHeight>=box.scrollHeight-6;
-      const sig=rows.length+':'+rows.at(-1).sec+':'+text.length+':'+atEnd;
+      const complete=coverage(rows,env.duration());
+      const sig=rows.length+':'+rows.at(-1).sec+':'+text.length;
       stable=sig===signature?stable+1:0;signature=sig;
-      if(atEnd&&stable>=2&&coverage(rows,env.duration()))return {rows,text};
-      if(box&&!atEnd)box.scrollTop+=Math.max(50,Math.floor(box.clientHeight*.6));
+      // Modern YouTube often renders every transcript row even when scrolled
+      // to the current playback position. Do not require scrolling to the end.
+      if(complete&&stable>=2)return {rows,text};
+      if(!complete&&box&&!rewound){rewound=true;box.scrollTop=0;await env.wait(500);continue;}
+      if(!complete&&box&&!atEnd)box.scrollTop+=Math.max(50,Math.floor(box.clientHeight*.6));
     }else{
       const control=findTranscriptControl(doc);
       if(control&&!opened){control.click();opened=true;}
@@ -61,7 +79,7 @@ async function gatherStudy(doc,env){
   }
   throw Error('No se obtuvo una transcripción con cobertura suficiente. No se descargó un TXT incompleto.');
 }
-if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy};
+if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState};
 else if(location.hostname==='www.youtube.com'&&window===window.top){
   const button=document.createElement('button');
   button.textContent='SIC · Obtener transcripción TXT';
@@ -82,13 +100,13 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
         if(!claimed)throw Error('Autorización de descarga no disponible. Puedes iniciar el estudio nuevamente.');
       }
       const valid=async()=>{
-        if(!identity(id))return false;
+        if(!identity(id))throw Error('Cambió la dirección del video.');
         if(token&&Date.now()-lastPing>5000){
           const r=await chrome.runtime.sendMessage({type:'sic-study-ping',id,token});
-          if(!r?.ok)return false;lastPing=Date.now();
+          if(!r?.ok)throw Error('La autorización de esta descarga ya no está disponible.');lastPing=Date.now();
         }
         const flex=document.querySelector('ytd-watch-flexy[video-id]');
-        return !flex||flex.getAttribute('video-id')===id;
+        return videoState(location.href,flex?.getAttribute('video-id'),id);
       };
       const scrollBox=node=>{
         for(let p=node?.parentElement;p;p=p.parentElement){
@@ -101,11 +119,11 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
       const state=await chrome.runtime.sendMessage({type:'sic-study-export-begin'});
       if(state?.ok!==true)throw Error('Actualización en curso. Vuelve a intentar.');
       granted=true;
-      if(!await valid())throw Error('Cambió el video. No se descargó el archivo.');
+      if(await valid()!=='ready')throw Error('El reproductor cambió antes de guardar. No se descargó el archivo.');
       const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
       const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos)';
-    }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;alert(e.message);}
+    }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;button.textContent='SIC · '+e.message;}
     finally{
       if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}
       if(claimed)try{await chrome.runtime.sendMessage({type:'sic-study-done',id,token});}catch{}

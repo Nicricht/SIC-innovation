@@ -71,7 +71,7 @@
     }
     return '# Apuntes de estudio SIC\nModelo: '+MODEL+'\nGeneración a partir de los subtítulos disponibles; revisar posibles errores.\n\n'+output.join('\n\n');
   }
-  function mount({button,panel,canLaunch=()=>true,setBusy=()=>{},onStatus=()=>{},allowAI=()=>false,onNotes=null,wait=ms=>new Promise(r=>setTimeout(r,ms)),doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval}) {
+  function mount({button,panel,canLaunch=()=>true,setBusy=()=>{},onStatus=()=>{},allowAI=()=>false,onNotes=null,allowQuiz=()=>false,captureQuiz=null,onBundle=null,wait=ms=>new Promise(r=>setTimeout(r,ms)),doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval}) {
   if(!button||!panel)return;
   panel.hidden=true;
   let route=loc.href, since=0;
@@ -87,9 +87,16 @@
     msg.textContent='Abriendo YouTube para obtener y guardar el TXT automáticamente…';
     onStatus('Identificando y abriendo el video…','opening');
     panel.append(msg);
+    let quizJob=null,quizMsg=null,videoText=null,videoGaps=0;
+    const local=allowQuiz()===true&&typeof captureQuiz==='function'&&typeof onBundle==='function';
+    const validQuiz=()=>expectedRoute===loc.href&&allowQuiz()===true;
     try{
       const ai=allowAI()===true&&typeof onNotes==='function';
-      const r=await send({type:'sic-study-launch',id:item.id,...(ai?{studyAI:true}:{})});
+      const r=await send({type:'sic-study-launch',id:item.id,...(ai?{studyAI:true}:{}),...(local?{studyLocal:true}:{})});
+      if(local){
+        quizMsg=doc.createElement('p');quizMsg.textContent='Capturando preguntas autorizadas…';panel.append(quizMsg);
+        quizJob=Promise.allSettled([Promise.resolve().then(()=>captureQuiz({valid:validQuiz,onProgress:t=>{quizMsg.textContent=t;}}))]);
+      }
       msg.textContent=r?.ok?'YouTube abierto. SIC buscará y guardará la transcripción sin más clics. Comprueba que el título corresponde a la clase.':'No se pudo iniciar. Comprueba que SIC no esté actualizándose y vuelve a intentar.';
       onStatus(r?.ok?'YouTube abierto; obteniendo subtítulos…':'No se pudo iniciar.','transcript');
       if(r?.ok&&r.token){
@@ -99,6 +106,7 @@
           const state=await send({type:'sic-study-status',token:r.token});
           if(state?.status==='working')continue;
           if(state?.status==='requested'){
+            if(local&&validQuiz()&&typeof state.studyText==='string'){videoText=state.studyText;videoGaps=state.gaps;}
             msg.textContent='TXT solicitado: '+state.segments+' segmentos'+(state.gaps?', '+state.gaps+' saltos largos':'')+'. Comprueba la descarga y el título en YouTube.';
             onStatus('Transcripción exportada al navegador.','done');
             if(ai){
@@ -123,7 +131,24 @@
         onStatus(msg.textContent,'error');
       }
     }catch{msg.textContent='No se pudo comprobar la operación. Revisa YouTube y vuelve a intentar.';onStatus(msg.textContent,'error');}
-    finally{launching=false;setBusy(false);}
+    finally{
+      try{
+        if(quizJob){
+          const [quiz]=await quizJob;
+          if(validQuiz()){
+            if(quiz.status==='fulfilled'&&Array.isArray(quiz.value)&&quiz.value.length){
+              await onBundle({questions:quiz.value,transcript:videoText,gaps:videoGaps,valid:validQuiz});
+              quizMsg.textContent=quiz.value.length+' preguntas verificadas. '+(videoText?'TXT conjunto solicitado.':'TXT de preguntas solicitado; transcripción no disponible en la captura conjunta.');
+              onStatus(videoText?'Captura conjunta solicitada al navegador.':'Captura parcial: preguntas guardadas localmente.','done');
+            }else{
+              quizMsg.textContent='No se completó la captura de preguntas: '+(quiz.reason?.message||'resultado incompleto');
+              onStatus('Captura de preguntas incompleta; se conserva el resultado independiente de YouTube.','error');
+            }
+          }
+        }
+      }catch{onStatus('No se pudo guardar el material local.','error');}
+      finally{launching=false;setBusy(false);}
+    }
   }
   button.addEventListener('click',()=>{
     sync();if(launching||!canLaunch())return;

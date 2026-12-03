@@ -110,7 +110,7 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
       if(token){
         for(let i=0;i<10&&!claimed;i++){
           const r=await chrome.runtime.sendMessage({type:'sic-study-claim',id,token});
-          claimed=r?.ok===true;if(claimed)studyAI=r.studyAI===true;else await wait(500);
+          claimed=r?.ok===true;if(claimed)studyAI=r.studyAI===true||r.studyLocal===true;else await wait(500);
         }
         if(!claimed)throw Error('Autorización de descarga no disponible. Puedes iniciar el estudio nuevamente.');
       }

@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.21';
+  const VERSION='0.4.22';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -253,9 +253,202 @@ host.id='sic-extension-panel';
 host.style.cssText='position:fixed;z-index:2147483647;left:12px;bottom:75px;width:290px;max-width:95vw';
 document.documentElement.append(host);
 const root=host.attachShadow({mode:'closed'});
-root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Obtener transcripción TXT</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
+root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Obtener transcripción TXT</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyQuiz" type="checkbox"> Autorizo capturar localmente preguntas de práctica o revisión ya accesibles, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
 const $=id=>root.getElementById(id);
 function status(text,code='idle'){$('status').textContent=text;lastStatus=code;}
+
+ // Read-only reuse of the legacy Flutter traversal. Never start an assessment,
+ // select an answer, send a submission, or transmit question text.
+ async function readStudyQuiz({valid,onProgress=()=>{}}){
+ const C=globalThis.SICCore,deadline=Date.now()+90000;
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const check=()=>{if(!valid())throw Error('Cambió la clase o se retiró el permiso.');if(Date.now()>deadline)throw Error('Tiempo de captura agotado.');};
+ const log=onProgress;
+ function all(sel,base=document,out=[]){out.push(...base.querySelectorAll(sel));for(const e of base.querySelectorAll('*'))if(e.shadowRoot&&e!==host)all(sel,e.shadowRoot,out);return out;}
+function label(e){return (e.getAttribute('aria-label')||e.innerText||e.textContent||'').trim();}
+function nodes(){return all('flt-semantics,[aria-label],[role=tab],button').filter(e=>e!==host&&!host.contains(e));}
+function visible(e){const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;}
+function matches(e,t){let v=C.norm(label(e)),n=C.norm(t);return v===n||v===n+' '+n;}
+function find(t){const a=nodes().filter(e=>matches(e,t)&&e.isConnected&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled);return a.find(e=>visible(e)&&e.getAttribute('role')==='tab')||a.find(e=>visible(e)&&!a.some(x=>x!==e&&e.contains(x)))||a.find(visible)||a.find(e=>e.tagName?.toLowerCase()==='flt-semantics'||e.getAttribute('role')==='tab')||a[0];}
+function live(){return nodes().filter(visible);}
+function snap(){let prev='';return live().map(label).filter(t=>{const n=C.norm(t);if(!n||n===prev)return false;prev=n;return true;});}
+function question(t){return R.numberedQuestion(t);}
+function commentsOpen(){return all('textarea,[role=textbox],input,[contenteditable=true]').some(e=>visible(e)&&/tienes dudas o quieres compartir|escribe aqui/i.test(C.norm((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('placeholder')||'')+' '+(e.innerText||''))));}
+function visibleFind(t){return live().find(e=>matches(e,t)&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled);}
+function quizReady(){const a=snap();const radio=live().some(e=>/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked')||e.matches('input[type=radio]'));return R.quizSignal(a,commentsOpen(),radio,!!visibleFind('Enviar respuestas'),!!find('Cuestionario'));}
+
+async function until(fn,ms=6000){for(let i=0;i<ms/250;i++){check();const a=fn();if(a)return a;await wait(250);}return null;}
+function click(e){check();if(!e||!e.isConnected||e.getAttribute('aria-disabled')==='true'||e.disabled)return false;if(!visible(e)&&e.tagName?.toLowerCase()!=='flt-semantics'&&e.getAttribute('role')!=='tab')return false;try{e.click();return true;}catch{return false;}}
+function paneles(){return all('*').filter(e=>{try{return e!==host&&e.clientHeight>35&&e.scrollHeight>e.clientHeight+5&&(/auto|scroll/.test(getComputedStyle(e).overflowY)||e.tagName==='FLT-SEMANTICS');}catch{return false;}}).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));}
+
+// Flutter's scrollable accessibility nodes may reset scrollTop after a semantic action.
+// Judge success by changed quiz content, not by the temporary scroll offset.
+function rectContains(r,x,y){return r&&r.width>25&&r.height>25&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}
+function deepHit(x,y){
+ let e=document.elementFromPoint(x,y);
+ for(let i=0;i<8&&e?.shadowRoot?.elementFromPoint;i++){
+   const next=e.shadowRoot.elementFromPoint(x,y);if(!next||next===e)break;e=next;
+ }
+ return e;
+}
+function ancestor(e){return e?.parentElement||e?.getRootNode()?.host||null;}
+function quizLabels(onlyVisible=false){
+ const a=onlyVisible?live():nodes();
+ return C.captureLabels(a.filter(e=>{
+   if(e.closest?.('[aria-hidden=true]')||!label(e))return false;
+   // A Flutter wrapper without its own accessible label can repeat the entire subtree.
+   if(!e.getAttribute('aria-label')&&e.querySelector('flt-semantics,[aria-label]'))return false;
+   return true;
+ }).map(label));
+}
+function wheelTarget(){
+ const tab=live().find(e=>matches(e,'Cuestionario'));
+ const tr=tab?.getBoundingClientRect();
+ const pool=live().filter(e=>{
+   const t=label(e),r=e.getBoundingClientRect();
+   return (question(t)||R.isQuestionText(t)||/^\d{1,3}$/.test(t)||/^(radio|checkbox)$/.test(e.getAttribute('role')||'')||e.hasAttribute('aria-checked')||matches(e,'Enviar respuestas'))&&(!tr||r.bottom>tr.bottom);
+ });
+ const a=pool.find(e=>question(label(e))||R.isQuestionText(label(e)))||pool[0]||tab;
+ if(!a)return null;
+ const r=a.getBoundingClientRect();
+ let x=Math.max(8,Math.min(innerWidth-8,r.left+r.width/2));
+ let y=Math.max(8,Math.min(innerHeight-8,r.top+r.height/2));
+ if(a===tab)y=Math.min(innerHeight-25,r.bottom+Math.max(25,Math.min(140,(innerHeight-r.bottom)/2)));
+ return {a,x,y};
+}
+function scrollCandidates(target){
+ if(!target)return [];
+ const {a,x,y}=target;
+ const semantic=new Set(all('flt-semantics-scroll-overflow').map(e=>e.parentElement).filter(Boolean));
+ const candidates=new Set([...semantic,...paneles()]);
+ for(let e=a;e;e=ancestor(e))if(e.scrollHeight>e.clientHeight+4)candidates.add(e);
+ return [...candidates].filter(e=>{
+   if(!e?.isConnected||e===host||e.clientHeight<25||e.scrollHeight<=e.clientHeight+3)return false;
+   return rectContains(e.getBoundingClientRect(),x,y);
+ }).sort((a,b)=>Number(semantic.has(b))-Number(semantic.has(a))||a.clientHeight-b.clientHeight).map(e=>({e,semantic:semantic.has(e)}));
+}
+function captureSignature(){return quizLabels(true).map(C.norm).join('|');}
+async function scrollOne(dir,target,visit,done){
+ const before=captureSignature();
+ const changed=()=>captureSignature()!==before;
+ for(const p of scrollCandidates(target)){
+   check();if(!p.e.isConnected)continue;
+   const e=p.e,step=p.semantic?Math.max(8,Math.min(25,e.scrollHeight-e.clientHeight)):Math.max(15,Math.min(55,Math.floor(e.clientHeight*.10)));
+   e.scrollTop+=dir*step;
+   await wait(300);check();await visit();check();
+   if(done()||changed())return true;
+ }
+ if(!target)return false;
+ const {x,y,a}=target;
+ const old=host.style.pointerEvents;host.style.pointerEvents='none';
+ let hit;try{hit=deepHit(x,y);}finally{host.style.pointerEvents=old;}
+ const layers=[hit,a,...all('flt-glass-pane,flutter-view').filter(e=>rectContains(e.getBoundingClientRect(),x,y))];
+ for(const e of [...new Set(layers.filter(Boolean))]){
+   check();if(!e.isConnected)continue;
+   e.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,deltaMode:0,deltaY:dir*55,clientX:x,clientY:y,view:window}));
+   await wait(350);check();await visit();check();
+   if(done()||changed())return true;
+ }
+ return false;
+}
+
+// Restore the scrollTop traversal that worked on earlier course pages.
+// The candidate is not required to contain a possibly clipped semantic anchor.
+function broadCandidates(){
+ const sem=new Set(all('flt-semantics-scroll-overflow').map(e=>e.parentElement).filter(Boolean));
+ return [...new Set([...sem,...all('*')])].filter(e=>e!==host&&e.isConnected&&!host.contains(e)).map(e=>{
+   const labels=Array.from(e.querySelectorAll('flt-semantics,[aria-label]')).slice(0,150).map(label);
+   const quiz=labels.some(t=>R.numberedQuestion(t)||R.isQuestionText(t)||C.norm(t)==='enviar respuestas');
+   const sidebar=labels.some(t=>/^\d+\.\s*(?:clase|tarea|actividad)\b/i.test(C.norm(t)));
+   const range=e.scrollHeight-e.clientHeight;
+   const vertical=/auto|scroll/.test(getComputedStyle(e).overflowY)||sem.has(e);
+   return {e,rank:C.scrollRank({height:e.clientHeight,range,vertical,semantic:sem.has(e),quiz,sidebar})};
+ }).filter(x=>x.rank>=0).sort((a,b)=>b.rank-a.rank).slice(0,20).map(x=>x.e);
+}
+async function broadScan(visit,done){
+ const progress=()=>quizLabels(false).map(C.norm).join('|')+'::'+captureSignature();
+ for(const dir of [-1,1,-1,1]){
+   let noMove=0;
+   for(let i=0;i<420;i++){
+     check();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');
+     await visit();if(done())return true;
+     const before=progress();let moved=false;
+     for(const p of broadCandidates()){
+       check();if(!p.isConnected)continue;
+       const pos=p.scrollTop;
+       const step=Math.max(12,Math.min(65,Math.floor(p.clientHeight*.12)));
+       p.scrollTop=pos+dir*step;
+       await wait(350);check();await visit();if(done())return true;
+       if(progress()!==before){moved=true;break;}
+       // Real scroll offsets can move while the semantic tree waits to refresh.
+       if(p.isConnected&&p.scrollTop!==pos){
+         await wait(250);check();await visit();if(done())return true;
+         if(progress()!==before){moved=true;break;}
+         // Continue the same container on the next pass even if one viewport has identical labels.
+         moved=true;
+       }
+     }
+     noMove=moved?0:noMove+1;
+     if(noMove>=3)break;
+   }
+ }
+ return done();
+}
+
+async function scan(dir,visit,done){
+ let stalls=0;
+ for(let step=0;step<180;step++){
+   check();if(commentsOpen())throw Error('Se abrió Comentarios; extracción detenida.');
+   await visit();check();if(done())return;
+   const target=wheelTarget();
+   if(!target)return;
+   const moved=await scrollOne(dir,target,visit,done);
+   if(done())return;
+   stalls=moved?0:stalls+1;
+   if(stalls>=3)return;
+ }
+}
+
+
+ async function extract(expected){
+ const countLabel=snap().find(s=>/^\d+\s+preguntas$/i.test(s));
+ expected=expected||(countLabel?parseInt(countLabel):null);
+ const ledger=C.newLedger();let end=false,last='';
+ const qs=()=>C.ledgerStatus(ledger).questions;
+ const visit=()=>{
+   C.observeLedger(ledger,quizLabels(true),'visible');
+   C.observeLedger(ledger,quizLabels(false),'semantic');
+   if(live().some(e=>matches(e,'Enviar respuestas')))end=true;
+   const status=C.ledgerStatus(ledger);
+   const message='Capturadas '+status.captured+(expected?'/'+expected:'')+' · verificadas '+status.questions.length+' · conflictos '+status.conflicts.length;
+   if(message!==last){last=message;log(message);}
+ };
+ const complete=()=>{const state=C.ledgerStatus(ledger),a=state.questions;return end&&!state.conflicts.length&&C.validate(a,expected||Math.max(0,...a.map(q=>q.n)));};
+ visit();
+ if(!complete()){log('Recorriendo contenedores de Flutter mediante desplazamiento directo…');await broadScan(visit,complete);}
+ if(!complete())await scan(-1,visit,()=>false);
+ if(!complete())await scan(1,visit,complete);
+ if(!complete())await scan(-1,visit,complete);
+ if(!complete())await scan(1,visit,complete);
+
+ if(!complete()){const state=C.ledgerStatus(ledger);const total=expected||Math.max(0,...state.questions.map(q=>q.n),...state.conflicts);const seen=new Set(state.questions.map(q=>q.n));const missing=Array.from({length:total},(_,i)=>i+1).filter(n=>!seen.has(n));throw Error('Extracción incompleta: '+state.captured+' capturadas, '+state.questions.length+' verificadas; faltan '+(missing.join(', ')||'ninguna')+'; conflictos '+(state.conflicts.join(', ')||'ninguno')+'; final visible: '+end+'.');}
+ return qs();
+}
+ check();
+ const ready=await R.enableSemantics({hasControls:()=>!!(find('Cuestionario')||quizReady()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
+ if(!ready)throw Error('Flutter no expuso controles accesibles.');
+ if(!quizReady()){
+   const tab=find('Cuestionario');
+   if(!tab||!click(tab))throw Error('No se pudo abrir la pestaña Cuestionario.');
+   await until(()=>quizReady()||visibleFind('Comenzar cuestionario'),3000);
+ }
+ // An unopened assessment may have a timer or limited attempts. Do not begin it.
+ if(!quizReady())throw Error('No hay preguntas autorizadas ya accesibles; no se inicia una evaluación.');
+ await R.collapsePlayer({findMin:()=>find('Minimizar video')||find('Ocultar video'),findShow:()=>find('Mostrar video')||find('Maximizar video')||find('Expandir video'),click,wait,check});
+ check();
+ return await extract(null);
+ }
+
 function controls(){
  $('go').disabled=studyLaunching||updateInstalled||checkingUpdate||!globalThis.SICStudyVideo;
  $('updateNow').disabled=studyLaunching||updateInstalled||checkingUpdate;
@@ -298,6 +491,15 @@ if(globalThis.SICStudyVideo){
    canLaunch:()=>!studyLaunching&&!updateInstalled&&!checkingUpdate,
    setBusy:value=>{studyLaunching=value;controls();},
    onStatus:status,
+   allowQuiz:()=>$('studyQuiz').checked&&!updateInstalled,
+   captureQuiz:readStudyQuiz,
+   onBundle:({questions,transcript,gaps,valid})=>{
+     if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+     const questionText=questions.map(q=>q.n+'. '+q.pregunta+'\n'+q.opciones.map((o,i)=>(i+1)+'. '+o).join('\n')).join('\n\n');
+     const content='SIC · Captura local de material autorizado\nPreguntas verificadas: '+questions.length+'\n\n'+questionText+(transcript?'\n\nTRANSCRIPCIÓN (saltos largos: '+(gaps||0)+')\n'+transcript:'\n\nTranscripción no disponible en esta captura.');
+     const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));
+     const a=document.createElement('a');a.href=url;a.download='SIC-'+(transcript?'material':'preguntas')+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   },
    allowAI:()=>$('studyAI').checked&&!updateInstalled,
    onNotes:async(text,{valid,gaps})=>{
      const notes=await globalThis.SICStudyVideo.generateNotes(text,{valid,progress:(i,total)=>status('Groq · fragmento '+i+'/'+total,'ai')});

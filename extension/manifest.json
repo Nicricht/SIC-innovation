@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SIC Asistente local",
-  "version": "0.4.21",
+  "version": "0.4.22",
   "description": "Asistente local de estudio y exportación de transcripciones.",
   "background": {
     "service_worker": "worker.js"

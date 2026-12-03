@@ -56,6 +56,20 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  clicks();await finished;
  assert.deepEqual(busy,[true,false]);assert.equal(sent.length,3);
  assert.match(panel.children[0].textContent,/12 segmentos, 2 saltos largos/);
+ // Both tasks are in flight before either finishes; no provider permission implied.
+ let captureResolve,workerResolve,bundle,quizStarted=false,videoStarted=false;
+ const capturePending=new Promise(r=>{captureResolve=r;});
+ const videoPending=new Promise(r=>{workerResolve=r;});
+ const doneParallel=new Promise(resolve=>{
+   mount({button,panel,doc,perf,loc,wait:async()=>{},allowQuiz:()=>true,setBusy:v=>{if(!v)resolve();},
+     captureQuiz:()=>{quizStarted=true;return capturePending;},onBundle:value=>{bundle=value;},
+     send:async m=>{if(m.type==='sic-study-launch'){assert.equal(m.studyLocal,true);assert.equal(m.studyAI,undefined);return {ok:true,token:'parallel'};}videoStarted=true;return videoPending;},schedule:()=>{}});
+ });
+ clicks();for(let i=0;i<10;i++)await Promise.resolve();
+ assert.equal(quizStarted,true);assert.equal(videoStarted,true);assert.equal(bundle,undefined);
+ const questions=[{n:1,pregunta:'Pregunta sintética?',opciones:['A','B','C','D']}];
+ captureResolve(questions);workerResolve({status:'requested',segments:7,gaps:0,studyText:'texto sintético'});
+ await doneParallel;assert.equal(bundle.questions,questions);assert.equal(bundle.transcript,'texto sintético');
  const sample='Texto de prueba sobre un tema inventado.\n'.repeat(600);
  assert.equal(chunks(sample).join(''),sample);
  assert.ok(chunks(sample).every(x=>x.length<=12000));

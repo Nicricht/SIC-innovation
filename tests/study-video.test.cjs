@@ -44,5 +44,17 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  assert.equal(panel.hidden,false);
  assert.match(panel.children[0].textContent,/YouTube abierto/);
  loc.href=base+'?claseId=2';clicks();assert.equal(sent.length,1);
- console.log('Unified study panel: same extraction path, busy guard and route reset OK');
+ // Poll a worker ticket until the browser download is requested; never report
+ // success based only on opening YouTube.
+ loc.href=base;sent=[];busy=[];
+ let completed;const finished=new Promise(resolve=>{completed=resolve;});
+ const states=['working','requested'];
+ mount({button,panel,doc,perf,loc,wait:async()=>{},setBusy:v=>{busy.push(v);if(!v)completed();},send:async m=>{
+   sent.push(m);
+   return m.type==='sic-study-launch'?{ok:true,token:'test-token'}:{status:states.shift(),segments:12,gaps:2};
+ },schedule:()=>{}});
+ clicks();await finished;
+ assert.deepEqual(busy,[true,false]);assert.equal(sent.length,3);
+ assert.match(panel.children[0].textContent,/12 segmentos, 2 saltos largos/);
+ console.log('Unified study panel: launch, route reset and confirmed request status OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

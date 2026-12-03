@@ -110,7 +110,8 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 // Never reload a course tab or allow a new SIC operation during the short apply window.
 function createLiveUpdater(api, hasJobs){
  let applying=false;
- const exports=new Set();
+ const exports=new Map();
+ function exportBusy(){for(const [id,until] of exports)if(until<=Date.now())exports.delete(id);return exports.size>0;}
  const HOST='com.nicricht.sic_updater';
  const ALARM='sic-live-update';
  const origin='https://innovacien.com/cursos/';
@@ -130,7 +131,7 @@ function createLiveUpdater(api, hasJobs){
    }catch{return null;}finally{clearTimeout(timer);}
  }
  async function tick(){
-   if(applying||hasJobs()||exports.size)return 'busy';
+   if(applying||hasJobs()||exportBusy())return 'busy';
    applying=true;
    try{
      const tabs=await api.tabs.query({url:origin+'*'});
@@ -144,7 +145,7 @@ function createLiveUpdater(api, hasJobs){
      }
      const latest=await api.tabs.query({url:origin+'*'});
      if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url)))return 'course-changed';
-     if(hasJobs()||exports.size)return 'busy';
+     if(hasJobs()||exportBusy())return 'busy';
      const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
      if(response?.ok===true&&newer(response.version,version)){
        await Promise.all(tabs.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
@@ -168,8 +169,8 @@ function createLiveUpdater(api, hasJobs){
    let url;try{url=new URL(sender.tab.url);}catch{return;}
    if(url.origin!=='https://www.youtube.com'||url.pathname!=='/watch')return;
    if(message?.type==='sic-study-export-begin'){
-     if(applying||exports.has(sender.tab.id)){reply({ok:false});return;}
-     exports.add(sender.tab.id);reply({ok:true});
+     if(applying||(exportBusy()&&exports.has(sender.tab.id))){reply({ok:false});return;}
+     exports.set(sender.tab.id,Date.now()+15000);reply({ok:true});
    }else if(message?.type==='sic-study-export-end'){
      exports.delete(sender.tab.id);reply({ok:true});
    }

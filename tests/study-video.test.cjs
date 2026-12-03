@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {parse,candidates}=require('../extension/study-video.js');
+const base='https://innovacien.com/cursos/test',id='abcdefghijk',id2='12345678901';
+assert.deepEqual(parse('https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',base),{id,kind:'thumbnail'});
+assert.deepEqual(parse('https://www.youtube.com/embed/'+id,base),{id,kind:'link'});
+assert.deepEqual(parse('https://youtu.be/'+id,base),{id,kind:'link'});
+assert.equal(parse('https://www.youtube.com.evil.test/watch?v='+id,base),null);
+assert.equal(parse('http://www.youtube.com/watch?v='+id,base),null);
+assert.equal(parse('https://www.youtube.com/watch?v=short',base),null);
+assert.equal(parse('https://innovacien.com/assets/packages/youtube_player_iframe/assets/player.html',base),null);
+const el=(tag,url,hidden=false)=>({tagName:tag,closest:()=>hidden?{}:null,getAttribute:()=>url});
+const doc={querySelectorAll:()=>[el('IFRAME','https://www.youtube.com/embed/'+id),el('A','https://youtu.be/'+id),el('IMG','https://i.ytimg.com/vi/'+id2+'/hqdefault.jpg',true)]};
+const perf={getEntriesByType:()=>[{name:'https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',startTime:5},{name:'https://img.youtube.com/vi/'+id2+'/maxresdefault.jpg',startTime:15}]};
+assert.deepEqual(candidates(doc,perf,base,10),[{id,sources:['page:link']},{id:id2,sources:['resource:thumbnail']}]);
+assert.deepEqual(candidates({querySelectorAll:()=>[]},perf,base,20),[]);
+assert.equal(candidates({querySelectorAll:()=>[]},perf,base,0).length,2);
+console.log('Study video tests: 10 checks passed');

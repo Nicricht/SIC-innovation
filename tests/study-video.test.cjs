@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {parse,candidates,mount,chunks,generateNotes}=require('../extension/study-video.js');
+const {parse,candidates,mount,chunks,generateNotes,embeddedCandidate}=require('../extension/study-video.js');
 const base='https://innovacien.com/cursos/test',id='abcdefghijk',id2='12345678901';
 assert.deepEqual(parse('https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',base),{id,kind:'thumbnail'});
 assert.deepEqual(parse('https://www.youtube.com/embed/'+id,base),{id,kind:'link'});
@@ -43,7 +43,7 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  assert.deepEqual(busy,[true,false]);
  assert.equal(panel.hidden,false);
  assert.match(panel.children[0].textContent,/YouTube abierto/);
- loc.href=base+'?claseId=2';clicks();assert.equal(sent.length,1);
+ loc.href=base+'?claseId=2';allowed=false;clicks();assert.equal(sent.length,1);allowed=true;
  // Poll a worker ticket until the browser download is requested; never report
  // success based only on opening YouTube.
  loc.href=base;sent=[];busy=[];
@@ -70,6 +70,22 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  const questions=[{n:1,pregunta:'Pregunta sintética?',opciones:['A','B','C','D']}];
  captureResolve(questions);workerResolve({status:'requested',segments:7,gaps:0,studyText:'texto sintético'});
  await doneParallel;assert.equal(bundle.questions,questions);assert.equal(bundle.transcript,'texto sintético');
+ // No top-level candidates: use the route-bound frame detector, require stability.
+ const samples=[{ids:[],unresolved:1},{ids:[id]},{ids:[id]},{ids:[id]}];
+ const frameItem=await embeddedCandidate({send:async m=>{assert.deepEqual(m,{type:'sic-player-frames',url:base});return samples.shift();},route:base,valid:()=>true,wait:async()=>{}});
+ assert.deepEqual(frameItem,{id,sources:['frame:link']});
+ assert.equal(await embeddedCandidate({send:async()=>({ids:[id,id2]}),route:base,valid:()=>true,wait:async()=>{}}),null);
+ assert.equal(await embeddedCandidate({send:async()=>({ids:[id],unresolved:1}),route:base,valid:()=>true,wait:async()=>{}}),null);
+ let validRoute=true;
+ assert.equal(await embeddedCandidate({send:async()=>{validRoute=false;return {ids:[id]};},route:base,valid:()=>validRoute,wait:async()=>{}}),null);
+ let frameCalls=0,launched;
+ const launchDone=new Promise(resolve=>{
+  mount({button,panel,doc,perf:{getEntriesByType:()=>[],now:()=>0},loc,wait:async()=>{},setBusy:()=>{},send:async m=>{
+    if(m.type==='sic-player-frames'){frameCalls++;return {ids:[id]};}
+    assert.equal(m.type,'sic-study-launch');launched=m.id;resolve();return {ok:true};
+  },schedule:()=>{}});
+ });
+ clicks();await launchDone;assert.equal(frameCalls,3);assert.equal(launched,id);
  const sample='Texto de prueba sobre un tema inventado.\n'.repeat(600);
  assert.equal(chunks(sample).join(''),sample);
  assert.ok(chunks(sample).every(x=>x.length<=12000));

@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.22 (candidato): captura local concurrente
+## 0.4.23 (candidato): recuperar detección del reproductor embebido
+Si el documento Flutter no ofrece ningún candidato de YouTube, el botón Iniciar consulta el detector de marcos existente del worker, limitado a la clase actual. Exige un único ID estable en tres muestras y rechaza marcos ambiguos o cambios de clase. Mantiene la extracción de subtítulos y las restricciones de evaluación existentes. La prueba de Chrome real de la clase 26 sigue pendiente; la captura de pantalla solo confirma el error anterior.
+
+## 0.4.22 (histórico): captura local concurrente
 El botón existente conserva el flujo de YouTube. Al marcar la autorización de captura local de material de práctica/revisión ya accesible, YouTube abre en segundo plano y se reutiliza el recorrido Flutter de la consola para capturar preguntas visibles y semánticas. Se espera a ambos resultados antes de solicitar el TXT conjunto; si solo hay preguntas, se solicita un TXT independiente. El TXT de YouTube se conserva por separado. No se pulsa Comenzar cuestionario, no se marcan ni envían respuestas, ni se envían preguntas a Groq. El permiso de Groq existente sigue limitado a subtítulos y apuntes opcionales. La captura se detiene al cambiar de clase, retirar el permiso o agotar 90 segundos. Pendiente validar Flutter, descarga y throttling de pestañas de fondo en Chrome real. No se modifica el actualizador.
 
 ## 0.4.21 (histórico): apuntes de estudio por Groq

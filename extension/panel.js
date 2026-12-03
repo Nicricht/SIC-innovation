@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.18';
+  const VERSION='0.4.19';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14','0.4.15','0.4.16','0.4.17',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14','0.4.15','0.4.16','0.4.17','0.4.18',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -255,7 +255,7 @@ function mark(next,code='OK',count=0){stage=next;lastCode=code;events.push(R.eve
 async function pause(ms){for(let elapsed=0;elapsed<ms;elapsed+=250){check();await wait(Math.min(250,ms-elapsed));}}
 
 const host=document.createElement('div');host.id='sic-extension-panel';host.style.cssText='position:fixed;z-index:2147483647;left:12px;bottom:75px;width:265px;max-width:95vw';document.documentElement.append(host);
-const root=host.attachShadow({mode:'closed'});root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26}#stop{background:#344962;color:white}button:disabled{opacity:.45}#log{white-space:pre-wrap;max-height:155px;overflow:auto;margin-top:9px;font-size:12px;color:#c9ddf5}label{display:block;font-size:11px;margin:8px 0;color:#e1e8f5}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:11px;color:#a6c3ef;margin-bottom:6px}</style><section><header>SIC · Asistente local <button id="min">−</button></header><div id="body"><div id="status">Listo · extensión · puente Python v2</div><label><input type="checkbox" id="consent"> Tengo autorización para automatizar estas evaluaciones con IA, enviar el material necesario a Groq y enviar respuestas verificadas.</label><label><input type="checkbox" id="dry" checked> Solo probar extracción; no seleccionar ni enviar.</label><button id="go">Iniciar</button> <button id="stop" disabled>Detener</button> <button id="diag" style="margin-top:5px">Diagnóstico</button> <button id="version" style="margin-top:5px">Versión</button> <button id="updateNow" style="margin-top:5px">Actualizar ahora</button> <button id="testTrans" style="margin-top:5px">Probar transcripción</button><div id="log" aria-live="polite"></div></div></section>`;
+const root=host.attachShadow({mode:'closed'});root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26}#stop{background:#344962;color:white}button:disabled{opacity:.45}#log{white-space:pre-wrap;max-height:155px;overflow:auto;margin-top:9px;font-size:12px;color:#c9ddf5}label{display:block;font-size:11px;margin:8px 0;color:#e1e8f5}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:11px;color:#a6c3ef;margin-bottom:6px}</style><section><header>SIC · Asistente local <button id="min">−</button></header><div id="body"><div id="status">Listo · extensión · puente Python v2</div><label><input type="checkbox" id="consent"> Tengo autorización para automatizar estas evaluaciones con IA, enviar el material necesario a Groq y enviar respuestas verificadas.</label><label><input type="checkbox" id="dry" checked> Solo probar extracción; no seleccionar ni enviar.</label><button id="go">Iniciar</button> <button id="stop" disabled>Detener</button> <button id="diag" style="margin-top:5px">Diagnóstico</button> <button id="version" style="margin-top:5px">Versión</button> <button id="updateNow" style="margin-top:5px">Actualizar ahora</button> <button id="testTrans" style="margin-top:5px">Obtener transcripción TXT</button><div id="studyChoices" hidden style="margin-top:8px;font-size:12px;max-height:180px;overflow:auto"></div><div id="log" aria-live="polite"></div></div></section>`;
 const $=id=>root.getElementById(id);$('min').onclick=()=>{$('body').hidden=!$('body').hidden;$('min').textContent=$('body').hidden?'+':'−';};
 function log(t){$('status').textContent=t;if(running&&['opening','extracting'].includes(stage)){host.style.top='8px';host.style.bottom='auto';host.style.width='225px';$('body').hidden=true;$('min').textContent='+';let badge=root.getElementById('compactStatus');if(!badge){badge=document.createElement('div');badge.id='compactStatus';badge.style.cssText='font-size:11px;color:#a6c3ef;pointer-events:none';root.querySelector('header').after(badge);}badge.textContent=t;let stop=root.getElementById('compactStop');if(!stop){stop=document.createElement('button');stop.id='compactStop';stop.textContent='Detener';stop.style.cssText='margin-top:4px;background:#344962;color:white;padding:4px 8px';stop.onclick=()=>$('stop').click();badge.after(stop);}}else{host.style.top='auto';host.style.bottom='75px';host.style.width='265px';root.getElementById('compactStatus')?.remove();root.getElementById('compactStop')?.remove();$('body').hidden=false;$('min').textContent='−';}$('log').textContent=($('log').textContent+'\n'+t).trim().slice(-2000);$('log').scrollTop=$('log').scrollHeight;}
 let layoutEpoch=0,activeLayout=null;
@@ -285,12 +285,12 @@ async function runStableClass(){
 $('diag').onclick=()=>{const p=saved();const data={version:R.VERSION,stage,lastCode,calls:sessionCalls,uncertain:uncertain||!!p?.uncertain,events:events.slice(),checkpoint:p?{stage:p.stage,dry:p.dry,active:p.active,uncertain:p.uncertain,resumes:p.resumes}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='sic-diagnostico.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 
 // Update coordination only; no course interaction or answer handling.
-let updateInstalled=false;
+let updateInstalled=false, studyLaunching=false;
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
  if(sender.id!==chrome.runtime.id)return;
  if(m?.type==='sic-update-idle'){
    const prior=saved();
-   reply({version:R.VERSION,idle:!running&&!uncertain&&!prior?.uncertain&&!prior?.active&&!updateInstalled});
+   reply({version:R.VERSION,idle:!running&&!studyLaunching&&!uncertain&&!prior?.uncertain&&!prior?.active&&!updateInstalled});
  }
  if(m?.type==='sic-update-installed'&&R.compareVersion(m.version,R.VERSION)===1){
    updateInstalled=true;
@@ -607,28 +607,21 @@ async function permitOperation(){
  log('SIC se está actualizando o requiere recargar esta página. Intenta nuevamente.');return false;
 }
 async function run(auto=false){if(running)return;if(!await permitOperation()||running)return;const previous=saved();if(auto===true&&!R.canResume(previous))return;resumes=auto===true?1:0;uncertain=!!previous?.uncertain;if(!$('dry').checked&&!$('consent').checked){log('Confirma primero que tienes autorización.');return;}running=true;stopped=false;sessionCalls=0;$('go').disabled=true;$('testTrans').disabled=true;$('stop').disabled=false;$('dry').disabled=true;$('consent').disabled=true;try{for(let n=0;n<20;n++){check();if(!await runStableClass()){mark('done');break;}activeLayout=null;await wait(1000);}}catch(e){const fallback={opening:'EXTRACTION',extracting:'EXTRACTION',video:'VIDEO',transcript:'TRANSCRIPT',selecting:'SELECTION','submit-pending':'SUBMIT_UNKNOWN',advancing:'NAVIGATION'};mark(stopped?'stopped':'error',stopped?'STOP':lastCode==='OK'?(fallback[stage]||'UNKNOWN'):lastCode);log('DETENIDO: '+(e.message||e));}finally{activeLayout=null;running=false;host.style.top='auto';host.style.bottom='75px';host.style.width='265px';root.getElementById('compactStatus')?.remove();root.getElementById('compactStop')?.remove();$('body').hidden=false;$('min').textContent='−';if(stage==='error'||stage==='stopped'||stage==='done')mark(stage,lastCode);$('go').disabled=false;$('testTrans').disabled=false;$('stop').disabled=true;$('dry').disabled=false;$('consent').disabled=false;}}
-async function testTranscript(){
- if(running)return;
- if(!await permitOperation()||running)return;
- const previous=saved();
- if(previous?.uncertain){log('Existe un envío incierto; no se modificará la interfaz.');return;}
- running=true;stopped=false;sessionCalls=0;
- $('go').disabled=true;$('testTrans').disabled=true;$('stop').disabled=false;$('dry').disabled=true;$('consent').disabled=true;
- try{
-   await stabilize();
-   const current=id();
-   if(!current)throw Error('No se conoce la clase actual.');
-   log('Comprobando el video y su transcripción, sin Groq ni respuestas…');
-   const ready=await R.enableSemantics({hasControls:()=>!!(find('Cuestionario')||minimizeControl()||showControl()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
-   if(!ready)throw Error('Flutter no expuso controles accesibles.');
-   const video=await detectVideo();check();
-   const text=await transcript(video);check();
-   if(id()!==current)throw Error('Cambió la clase.');
-   downloadStudy(text);log('TRANSCRIPCIÓN OK: '+text.length+' caracteres. TXT descargado. No se envió contenido a Groq ni respuestas.');
- }catch(e){log('DETENIDO: '+(e.message||e));}
- finally{activeLayout=null;running=false;$('go').disabled=false;$('testTrans').disabled=false;$('stop').disabled=true;$('dry').disabled=false;$('consent').disabled=false;}
+// The study-only extractor uses the same panel; it never enters the quiz flow.
+if(globalThis.SICStudyVideo){
+ globalThis.SICStudyVideo.mount({
+   button:$('testTrans'),panel:$('studyChoices'),
+   canLaunch:()=>!running&&!studyLaunching&&!updateInstalled,
+   setBusy:value=>{
+     studyLaunching=value;
+     for(const name of ['go','testTrans','updateNow'])$(name).disabled=value||running||updateInstalled;
+   }
+ });
+}else{
+ $('testTrans').disabled=true;
+ log('No se cargó el módulo de transcripción. Comprueba la actualización.');
 }
-$('testTrans').onclick=testTranscript;
+
 $('go').onclick=()=>run(false);$('stop').onclick=()=>{stopped=true;controller?.abort();pendingTranscript?.();log('Detención solicitada');};
 const previous=saved();if(previous?.uncertain){uncertain=true;log('Existe un envío pendiente de confirmar. No se repetirá automáticamente.');}else if(R.canResume(previous)){log('Recuperando prueba de extracción interrumpida.');$('dry').checked=true;setTimeout(()=>run(true),600);}else if(previous?.active){log('Se recuperó el estado anterior: '+previous.stage+'. Pulsa Iniciar para revisar.');}
 })();

@@ -23,7 +23,7 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
   const button=document.createElement('button');
   button.textContent='SIC · Exportar transcripción TXT';
   button.style.cssText='position:fixed;bottom:18px;left:18px;z-index:2147483647;background:#26364c;color:white;border:1px solid #91abc8;border-radius:8px;padding:10px 14px;font:14px system-ui;cursor:pointer';
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',async()=>{
     if(location.pathname!=='/watch') return;
     const id=new URL(location.href).searchParams.get('v');
     const flex=document.querySelector('ytd-watch-flexy[video-id]');
@@ -34,8 +34,17 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
     const first=result.rows[0].sec,last=result.rows.at(-1).sec;
     const message='Exportar '+result.rows.length+' segmentos visibles ('+result.text.length+' caracteres).\nInicio: '+first+' s; último segmento: '+last+' s.\n'+(Number.isFinite(duration)?'Duración del video: '+Math.round(duration)+' s.\n':'')+'Segmentos no interpretados: '+result.skipped+'. La exportación no garantiza cobertura completa. ¿Guardar TXT local?';
     if(!confirm(message))return;
-    const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
-    const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    let granted=false;
+    try{
+      const state=await chrome.runtime.sendMessage({type:'sic-study-export-begin'});
+      if(state?.ok!==true){alert('SIC se está actualizando. Intenta nuevamente después de refrescar esta página.');return;}
+      granted=true;
+      if(new URL(location.href).searchParams.get('v')!==id){alert('Cambió el video. Vuelve a exportar.');return;}
+      const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
+      const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{alert('No se pudo exportar. Comprueba la versión de SIC y refresca esta página.');}
+    finally{if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}}
+
   });
   const sync=()=>{if(location.pathname==='/watch'){if(!button.isConnected)document.body.append(button);}else button.remove();};
   document.addEventListener('yt-navigate-finish',sync);sync();

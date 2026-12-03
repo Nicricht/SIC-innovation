@@ -24,3 +24,15 @@ No query strings or credentials are collected. Resource timing can contain stale
 
 ## Second verified checkpoint: transcript extraction
 The user ran the visible transcript DOM test on the YouTube watch page (not the course page). The combined selector `ytd-transcript-segment-renderer, transcript-segment-view-model` returned 1,288 elements and 144,106 characters when joined using innerText. The first timestamp was 0:00 and the final segment started at 3:35:10, versus video duration 3:35:18. This is approximately 99.94% endpoint coverage, not proof of no gaps or duplicates. The text contains both visual timestamps and accessibility time labels; clean text extraction and deduplication still need validation. Running on a non-YouTube page previously returned null video ID and zero segments. Store only diagnostic counts here, not the private/unlisted video ID or transcript itself. Production code remains unchanged.
+
+## Third verified checkpoint: clean visible transcript for study
+The actual segment markup is `transcript-segment-view-model` with a timestamp div, a separate accessibility timestamp label, and a `span[role="text"]` containing the caption. Earlier CSS selectors returned zero text segments. The read-only selector below recovered 1,288 of 1,288 observed segments and 95,724 characters, excluding timestamp labels. This is 48,382 fewer characters than the raw innerText test. No caption text is retained in this repository.
+
+```js
+const segments = [...document.querySelectorAll('transcript-segment-view-model')];
+const captions = segments.map(e => e.querySelector('span[role="text"]')?.textContent.trim() || '').filter(Boolean);
+const studyText = captions.join('\n');
+console.log({ observed: segments.length, extracted: captions.length, characters: studyText.length });
+```
+
+Verified for this observed YouTube layout only. No proof of universal compatibility, absence of duplicates, or complete caption accuracy. The production extension and its release remain unchanged.

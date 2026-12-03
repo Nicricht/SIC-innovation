@@ -39,7 +39,7 @@
     }
     return Array.from(found.values(),item=>({id:item.id,sources:[...item.sources]}));
   }
-  function mount({button,panel,canLaunch=()=>true,setBusy=()=>{},doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval}) {
+  function mount({button,panel,canLaunch=()=>true,setBusy=()=>{},onStatus=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval}) {
   if(!button||!panel)return;
   panel.hidden=true;
   let route=loc.href, since=0;
@@ -53,11 +53,31 @@
     panel.replaceChildren();panel.hidden=false;
     const msg=doc.createElement('p');
     msg.textContent='Abriendo YouTube para obtener y guardar el TXT automáticamente…';
+    onStatus('Identificando y abriendo el video…','opening');
     panel.append(msg);
     try{
       const r=await send({type:'sic-study-launch',id:item.id});
       msg.textContent=r?.ok?'YouTube abierto. SIC buscará y guardará la transcripción sin más clics. Comprueba que el título corresponde a la clase.':'No se pudo iniciar. Comprueba que SIC no esté actualizándose y vuelve a intentar.';
-    }catch{msg.textContent='Actualiza o refresca SIC cuando sea seguro y vuelve a intentar.';}
+      onStatus(r?.ok?'YouTube abierto; obteniendo subtítulos…':'No se pudo iniciar.','transcript');
+      if(r?.ok&&r.token){
+        for(let i=0;i<65;i++){
+          await wait(2000);
+          if(expectedRoute!==loc.href)return;
+          const state=await send({type:'sic-study-status',token:r.token});
+          if(state?.status==='working')continue;
+          if(state?.status==='requested'){
+            msg.textContent='TXT solicitado: '+state.segments+' segmentos'+(state.gaps?', '+state.gaps+' saltos largos':'')+'. Comprueba la descarga y el título en YouTube.';
+            onStatus('Transcripción exportada al navegador.','done');
+          }else{
+            msg.textContent=state?.status==='closed'?'Se cerró la pestaña de YouTube.':'No se confirmó la descarga. Revisa YouTube o vuelve a iniciar.';
+            onStatus(msg.textContent,'error');
+          }
+          return;
+        }
+        msg.textContent='Tiempo de comprobación agotado; revisa la pestaña de YouTube.';
+        onStatus(msg.textContent,'error');
+      }
+    }catch{msg.textContent='No se pudo comprobar la operación. Revisa YouTube y vuelve a intentar.';onStatus(msg.textContent,'error');}
     finally{launching=false;setBusy(false);}
   }
   button.addEventListener('click',()=>{
@@ -67,7 +87,7 @@
     if(list.length===1){void launch(list[0],route);return;}
     const intro=doc.createElement('p');
     intro.textContent=list.length?'Hay varios videos posibles. Elige uno para obtener su TXT automáticamente.':'No hay candidatos. Carga el reproductor y vuelve a buscar.';
-    panel.append(intro);
+    panel.append(intro);onStatus(intro.textContent,list.length?'choice':'error');
     const expectedRoute=route;
     for(const item of list.slice(0,20)){
       const choice=doc.createElement('button');

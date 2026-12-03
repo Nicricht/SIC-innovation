@@ -23,12 +23,26 @@ function findTranscriptControl(doc) {
   const label=e=>(e.getAttribute('aria-label')||e.innerText||e.textContent||'').trim();
   return [...doc.querySelectorAll('button,[role="button"],tp-yt-paper-button')].find(e=>visible(e)&&/^(mostrar transcripci[oó]n|show transcript)$/i.test(label(e)))||null;
 }
-function coverage(rows,duration){
-  if(!Number.isFinite(duration)||duration<=0||rows.length<4)return false;
+function coverageDetails(rows,duration){
   const tolerance=Math.min(120,Math.max(15,duration*.05));
   const chars=rows.reduce((n,r)=>n+r.text.length,0);
-  const gap=rows.reduce((n,r,i)=>i?Math.max(n,r.sec-rows[i-1].sec):n,0);
-  return chars>=300&&rows[0].sec<=tolerance&&rows.at(-1).sec>=duration-tolerance&&rows.at(-1).sec<=duration+5&&gap<=Math.max(120,tolerance*2);
+  const gaps=rows.slice(1).map((r,i)=>r.sec-rows[i].sec);
+  const maxGap=gaps.reduce((n,g)=>Math.max(n,g),0);
+  const endpoints=Number.isFinite(duration)&&duration>0&&rows.length>=4&&chars>=300&&rows[0].sec<=tolerance&&rows.at(-1).sec>=duration-tolerance&&rows.at(-1).sec<=duration+5;
+  // Caption gaps can reflect silence or absent source captions. Keep all
+  // available rows, flag gaps, and never label the result as complete.
+  return {endpoints,maxGap,longGaps:gaps.filter(g=>g>Math.max(120,tolerance*2)).length};
+}
+function coverage(rows,duration){return coverageDetails(rows,duration).endpoints;}
+function readDuration(doc){
+  const video=doc.querySelector('video.html5-main-video,video');
+  const d=Number(video?.duration);
+  if(Number.isFinite(d)&&d>0)return d;
+  const label=doc.querySelector('.ytp-time-duration')?.textContent?.trim()||'';
+  if(!/^\d{1,4}:\d{2}(?::\d{2})?$/.test(label))return NaN;
+  const p=label.split(':').map(Number);
+  if(p.slice(1).some(n=>n>=60))return NaN;
+  return p.reduce((n,x)=>n*60+x,0);
 }
 // The URL is authoritative for cancellation. YouTube's SPA can expose a stale,
 // empty or not-yet-mounted player while the requested video is loading.
@@ -59,12 +73,13 @@ async function gatherStudy(doc,env){
       const text=rows.map(r=>r.text).join('\n');
       if(text.length>1000000)throw Error('Transcripción demasiado extensa.');
       const atEnd=!box||box.scrollTop+box.clientHeight>=box.scrollHeight-6;
-      const complete=coverage(rows,env.duration());
+      const details=coverageDetails(rows,env.duration());
+      const complete=details.endpoints;
       const sig=rows.length+':'+rows.at(-1).sec+':'+text.length;
       stable=sig===signature?stable+1:0;signature=sig;
       // Modern YouTube often renders every transcript row even when scrolled
       // to the current playback position. Do not require scrolling to the end.
-      if(complete&&stable>=2)return {rows,text};
+      if(complete&&stable>=2)return {rows,text,details};
       if(!complete&&box&&!rewound){rewound=true;box.scrollTop=0;await env.wait(500);continue;}
       if(!complete&&box&&!atEnd)box.scrollTop+=Math.max(50,Math.floor(box.clientHeight*.6));
     }else{
@@ -79,7 +94,7 @@ async function gatherStudy(doc,env){
   }
   throw Error('No se obtuvo una transcripción con cobertura suficiente. No se descargó un TXT incompleto.');
 }
-if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState};
+if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState,coverageDetails,readDuration};
 else if(location.hostname==='www.youtube.com'&&window===window.top){
   const button=document.createElement('button');
   button.textContent='SIC · Obtener transcripción TXT';
@@ -115,14 +130,15 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
         }
         return null;
       };
-      const result=await gatherStudy(document,{valid,wait,scrollBox,duration:()=>Number(document.querySelector('video.html5-main-video,video')?.duration)});
+      const result=await gatherStudy(document,{valid,wait,scrollBox,duration:()=>readDuration(document)});
       const state=await chrome.runtime.sendMessage({type:'sic-study-export-begin'});
       if(state?.ok!==true)throw Error('Actualización en curso. Vuelve a intentar.');
       granted=true;
       if(await valid()!=='ready')throw Error('El reproductor cambió antes de guardar. No se descargó el archivo.');
       const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
-      const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos)';
+      const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+(result.details.longGaps?'-con-saltos':'')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos'+(result.details.longGaps?', '+result.details.longGaps+' saltos largos':'')+')';
+      button.title=result.details.longGaps?'Se guardó el texto disponible; mayor salto entre subtítulos: '+result.details.maxGap+' s. No se garantiza que exista texto para esos intervalos.':'Se guardó el texto disponible; no se garantiza una cobertura perfecta.';
     }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;button.textContent='SIC · '+e.message;}
     finally{
       if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}

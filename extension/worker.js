@@ -110,6 +110,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 // Never reload a course tab or allow a new SIC operation during the short apply window.
 function createLiveUpdater(api, hasJobs){
  let applying=false;
+ const exports=new Set();
  const HOST='com.nicricht.sic_updater';
  const ALARM='sic-live-update';
  const origin='https://innovacien.com/cursos/';
@@ -129,7 +130,7 @@ function createLiveUpdater(api, hasJobs){
    }catch{return null;}finally{clearTimeout(timer);}
  }
  async function tick(){
-   if(applying||hasJobs())return 'busy';
+   if(applying||hasJobs()||exports.size)return 'busy';
    applying=true;
    try{
      const tabs=await api.tabs.query({url:origin+'*'});
@@ -143,7 +144,7 @@ function createLiveUpdater(api, hasJobs){
      }
      const latest=await api.tabs.query({url:origin+'*'});
      if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url)))return 'course-changed';
-     if(hasJobs())return 'busy';
+     if(hasJobs()||exports.size)return 'busy';
      const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
      if(response?.ok===true&&newer(response.version,version)){
        await Promise.all(tabs.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
@@ -162,16 +163,29 @@ function createLiveUpdater(api, hasJobs){
      return true;
    }
  }
+ function guardStudyExport(message,sender,reply){
+   if(sender.id!==api.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id))return;
+   let url;try{url=new URL(sender.tab.url);}catch{return;}
+   if(url.origin!=='https://www.youtube.com'||url.pathname!=='/watch')return;
+   if(message?.type==='sic-study-export-begin'){
+     if(applying||exports.has(sender.tab.id)){reply({ok:false});return;}
+     exports.add(sender.tab.id);reply({ok:true});
+   }else if(message?.type==='sic-study-export-end'){
+     exports.delete(sender.tab.id);reply({ok:true});
+   }
+ }
  async function ensureAlarm(){
    try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}
  }
  function start(){
    api.runtime.onMessage.addListener(allowOperation);
+   api.runtime.onMessage.addListener(guardStudyExport);
+   api.tabs.onRemoved.addListener(id=>exports.delete(id));
    api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)void tick();});
    api.runtime.onStartup.addListener(()=>{void ensureAlarm();});
    api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
    void ensureAlarm();
  }
- return {tick,allowOperation,start};
+ return {tick,allowOperation,guardStudyExport,start};
 }
 if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();

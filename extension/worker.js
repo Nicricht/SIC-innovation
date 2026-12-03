@@ -208,13 +208,13 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
      if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
      const t=tickets.get(m.token),o=outcomes.get(m.token);
      if(t?.source===s.tab.id&&t.route===url.href){reply({status:'working'});return;}
-     if(o?.source===s.tab.id&&o.route===url.href){reply(o.result);return;}
+     if(o?.source===s.tab.id&&o.route===url.href){const result={...o.result};delete o.result.studyText;reply(result);return;}
      reply({status:'unknown'});return;
    }
    if(m?.type==='sic-study-launch'){
      if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
      if(!validId(m.id)||!canStart()||[...tickets.values()].some(t=>t.source===s.tab.id)){reply({ok:false});return;}
-     const token=nonce(),t={source:s.tab.id,route:url.href,tab:null,id:m.id,claimed:false,until:now()+120000};
+     const token=nonce(),t={source:s.tab.id,route:url.href,tab:null,id:m.id,studyAI:m.studyAI===true,claimed:false,until:now()+120000};
      tickets.set(token,t);
      void (async()=>{
        try{
@@ -230,13 +230,14 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
    if(!t||t.tab!==s.tab.id||t.id!==url.searchParams.get('v')||t.id!==m.id){reply({ok:false});return;}
    if(m.type==='sic-study-claim'){
      if(t.claimed){reply({ok:false});return;}
-     t.claimed=true;reply({ok:true});return;
+     t.claimed=true;reply({ok:true,studyAI:t.studyAI});return;
    }
    if(!t.claimed){reply({ok:false});return;}
    if(m.type==='sic-study-done'){
      const segments=Number.isInteger(m.segments)&&m.segments>=4&&m.segments<=100000?m.segments:0;
      const gaps=Number.isInteger(m.gaps)&&m.gaps>=0&&m.gaps<=segments?m.gaps:0;
      const result=m.requested===true&&segments?{status:'requested',segments,gaps}:{status:'error'};
+     if(t.studyAI&&result.status==='requested'&&typeof m.studyText==='string'&&m.studyText.length>=300&&m.studyText.length<=192000)result.studyText=m.studyText;
      outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});
      tickets.delete(m.token);
    }

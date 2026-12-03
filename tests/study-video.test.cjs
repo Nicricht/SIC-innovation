@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {parse,candidates,mount}=require('../extension/study-video.js');
+const {parse,candidates,mount,chunks,generateNotes}=require('../extension/study-video.js');
 const base='https://innovacien.com/cursos/test',id='abcdefghijk',id2='12345678901';
 assert.deepEqual(parse('https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',base),{id,kind:'thumbnail'});
 assert.deepEqual(parse('https://www.youtube.com/embed/'+id,base),{id,kind:'link'});
@@ -56,5 +56,19 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  clicks();await finished;
  assert.deepEqual(busy,[true,false]);assert.equal(sent.length,3);
  assert.match(panel.children[0].textContent,/12 segmentos, 2 saltos largos/);
- console.log('Unified study panel: launch, route reset and confirmed request status OK');
+ const sample='Texto de prueba sobre un tema inventado.\n'.repeat(600);
+ assert.equal(chunks(sample).join(''),sample);
+ assert.ok(chunks(sample).every(x=>x.length<=12000));
+ assert.throws(()=>chunks('x'.repeat(192001)));
+ let calls=0;
+ const notes=await generateNotes(sample,{signalFor:()=>undefined,request:async(url,opts)=>{
+   assert.equal(url,'http://127.0.0.1:8765/analizar');
+   assert.equal(opts.method,'POST');const p=JSON.parse(opts.body).prompt;
+   assert.ok(p.length<=16000);assert.match(p,/ejercicios originales/);calls++;
+   return {ok:true,json:async()=>({modelo:'openai/gpt-oss-120b',respuesta:'Apunte sintético'})};
+ }});
+ assert.equal(calls,chunks(sample).length);assert.match(notes,/Apunte sintético/);
+ await assert.rejects(generateNotes(sample,{signalFor:()=>undefined,valid:()=>false,request:async()=>{throw Error('unexpected');}}),/permiso/);
+ await assert.rejects(generateNotes(sample,{signalFor:()=>undefined,request:async()=>({ok:false,status:403})}),/403/);
+ console.log('Study notes: limits, model response, no permission and HTTP error checks OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

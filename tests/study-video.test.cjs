@@ -26,7 +26,9 @@ const source=fs.readFileSync('extension/panel.js','utf8');
 assert.match(source,/SICStudyVideo\.mount\(/);
 assert.match(source,/Obtener transcripción TXT/);
 assert.doesNotMatch(source,/onclick=testTranscript/);
-assert.match(source,/idle:!running&&!studyLaunching/);
+assert.match(source,/idle:!studyLaunching/);
+assert.match(source,/button:\$\('go'\)/);
+assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
 (async()=>{
  let clicks, sent=[],busy=[],allowed=true;
  const button={addEventListener:(type,fn)=>{assert.equal(type,'click');clicks=fn;}};

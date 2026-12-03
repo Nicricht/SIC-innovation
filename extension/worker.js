@@ -1,0 +1,156 @@
+// No private YouTube endpoints, no remote code, no external transcript service.
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const jobs=new Map();
+function source(s){
+ try{const u=new URL(s.tab?.url||'');return s.id===chrome.runtime.id&&u.origin==='https://innovacien.com'&&u.pathname.startsWith('/cursos/')&&Number.isInteger(s.tab?.id)?s.tab.id:null;}catch{return null;}
+}
+async function closeJob(job){
+ if(Number.isInteger(job.tab)){const id=job.tab;job.tab=null;try{await chrome.tabs.remove(id);}catch{}}
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ const from=source(s);
+ if(from===null)return;
+ if(m?.type==='sic-transcript-cancel'){
+   const job=jobs.get(from);
+   if(job&&job.token===m.job){job.cancelled=true;void closeJob(job);}
+   reply({ok:true});return;
+ }
+ if(m?.type!=='sic-transcript'||!/^[\w-]{11}$/.test(m.id||'')||typeof m.job!=='string'||m.job.length>100)return;
+ if(jobs.has(from)){reply({error:'TRANSCRIPT_BUSY'});return;}
+ const job={token:m.job,tab:null,cancelled:false};
+ jobs.set(from,job);
+ (async()=>{
+   let response={error:'TRANSCRIPT_UNAVAILABLE'};
+   try{
+     const tab=await chrome.tabs.create({url:'https://www.youtube.com/watch?v='+m.id,active:false});
+     job.tab=tab.id;
+     if(!job.cancelled)try{await chrome.tabs.update(tab.id,{muted:true});}catch{}
+     // Bounded polling. Every extension API call also refreshes the worker lifetime.
+     for(let i=0;i<48&&!job.cancelled;i++){
+       await wait(1000);
+       if(job.cancelled)break;
+       let r;try{r=await chrome.tabs.sendMessage(tab.id,{type:'sic-read',id:m.id,job:m.job});}catch{continue;}
+       if(r?.error){response={error:r.error};break;}
+       if(typeof r?.text==='string'){
+         const valid=r.videoId===m.id&&r.text.length>=300&&r.text.length<=1000000&&Number.isInteger(r.segments)&&r.segments>=4&&Number.isFinite(r.duration)&&r.duration>0&&Number.isFinite(r.firstSec)&&Number.isFinite(r.lastSec)&&r.firstSec>=0&&r.lastSec<=r.duration+5;
+         response=valid?r:{error:'TRANSCRIPT_INVALID'};
+         break;
+       }
+     }
+     if(job.cancelled)response={error:'TRANSCRIPT_CANCELLED'};
+   }catch{response={error:'TRANSCRIPT_BROWSER_ERROR'};}
+   finally{await closeJob(job);jobs.delete(from);reply(response);}
+ })();
+ return true;
+});
+chrome.tabs.onRemoved.addListener(id=>{
+ const job=jobs.get(id);
+ if(job){job.cancelled=true;void closeJob(job);}
+});
+
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+  if(m?.type!=='sic-version'||!s.tab?.url?.startsWith('https://innovacien.com/cursos/'))return;
+  (async()=>{try{const r=await fetch('https://raw.githubusercontent.com/Nicricht/SIC-innovation/dev/sic-asistente/extension/manifest.json',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();reply({version:/^\d+\.\d+\.\d+$/.test(j.version)?j.version:null});}catch{reply({version:null});}})();return true;
+});
+
+
+// Inspect only the requesting Innovacien tab and its current committed player frames.
+function frameVideo(frames,courseUrl){
+ const top=frames.find(f=>f.frameId===0);
+ if(!top||top.url!==courseUrl)return {error:'CLASS_CHANGED'};
+ const ids=new Set();
+ for(const frame of frames){
+   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')continue;
+   try{
+     const u=new URL(frame.url);
+     if(u.protocol!=='https:'||!['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname))continue;
+     const match=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
+     if(match)ids.add(match[1]);
+   }catch{}
+ }
+ return {ids:[...ids]};
+}
+// Some iframe players load the video after navigating to /embed/ without an ID.
+// Ask only those frames for the normal YouTube player title link, never private APIs.
+async function frameVideoWithUI(frames,courseUrl,tabId){
+ const result=frameVideo(frames,courseUrl);
+ if(result.error)return result;
+ const pending=frames.filter(frame=>{
+   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')return false;
+   try{const u=new URL(frame.url);return u.protocol==='https:'&&['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname)&&/^\/embed\/?$/.test(u.pathname);}catch{return false;}
+ });
+ if(!pending.length)return result;
+ const ids=new Set(result.ids);
+ let unresolved=0;
+ for(const frame of pending){
+   let r;
+   try{r=await chrome.tabs.sendMessage(tabId,{type:'sic-embed-id'},{frameId:frame.frameId});}catch{}
+   if(r?.url!==frame.url||!Array.isArray(r.ids)||!r.ids.length){unresolved++;continue;}
+   if(r.ids.some(id=>typeof id!=='string'||!/^[-\w]{11}$/.test(id))){unresolved++;continue;}
+   for(const id of r.ids)ids.add(id);
+ }
+ const latest=await chrome.webNavigation.getAllFrames({tabId});
+ if(!latest?.some(f=>f.frameId===0&&f.url===courseUrl))return {error:'CLASS_CHANGED'};
+ if(pending.some(f=>!latest.some(n=>n.frameId===f.frameId&&n.url===f.url&&(!f.documentId||n.documentId===f.documentId))))return {ids:[],unresolved:1};
+ return {ids:[...ids],unresolved};
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ const tabId=source(s);
+ if(m?.type!=='sic-player-frames'||tabId===null||s.frameId!==0||m.url!==s.tab.url)return;
+ (async()=>{
+   try{
+     const frames=await chrome.webNavigation.getAllFrames({tabId});
+     reply(await frameVideoWithUI(frames||[],m.url,tabId));
+   }catch{reply({error:'FRAME_ACCESS_UNAVAILABLE'});}
+ })();
+ return true;
+});
+
+// SIC live updater: the native host applies only a previously CI-verified local package.
+// Never reload a course tab or allow a new SIC operation during the short apply window.
+function createLiveUpdater(api, hasJobs){
+ let applying=false;
+ const HOST='com.nicricht.sic_updater';
+ const ALARM='sic-live-update';
+ const origin='https://innovacien.com/cursos/';
+ function newer(a,b){
+   if(!/^\d+\.\d+\.\d+$/.test(a||'')||!/^\d+\.\d+\.\d+$/.test(b||''))return false;
+   const x=a.split('.').map(Number),y=b.split('.').map(Number);
+   for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
+   return false;
+ }
+ async function tick(){
+   if(applying||hasJobs())return 'busy';
+   applying=true;
+   try{
+     const tabs=await api.tabs.query({url:origin+'*'});
+     // A course tab may contain unsaved manual work, even if SIC is idle.
+     if(tabs.length||hasJobs())return 'course-open';
+     const version=api.runtime.getManifest().version;
+     const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
+     if(response?.ok===true&&newer(response.version,version)){
+       api.runtime.reload();
+       return 'reloading';
+     }
+     return 'unchanged';
+   }catch{return 'deferred';}
+   finally{applying=false;}
+ }
+ function allowOperation(message,sender,reply){
+   if(message?.type!=='sic-operation-start'||sender.id!==api.runtime.id||
+      sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
+   reply({ok:!applying});
+ }
+ async function ensureAlarm(){
+   try{if(!await api.alarms.get(ALARM))await api.alarms.create(ALARM,{periodInMinutes:1});}catch{}
+ }
+ function start(){
+   api.runtime.onMessage.addListener(allowOperation);
+   api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)void tick();});
+   api.runtime.onStartup.addListener(()=>{void ensureAlarm();});
+   api.runtime.onInstalled.addListener(()=>{void ensureAlarm();});
+   void ensureAlarm();
+ }
+ return {tick,allowOperation,start};
+}
+if(chrome.alarms&&chrome.runtime.sendNativeMessage)createLiveUpdater(chrome,()=>jobs.size>0).start();

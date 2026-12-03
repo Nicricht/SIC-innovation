@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "SIC Asistente local",
+  "version": "0.4.14",
+  "description": "Asistente local experimental con modo de extracción inicial.",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://innovacien.com/cursos/*"
+      ],
+      "js": [
+        "panel.js",
+        "study-video.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/watch*"
+      ],
+      "js": [
+        "transcript-core.js",
+        "youtube.js",
+        "study-export.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/embed/*",
+        "https://youtube.com/embed/*",
+        "https://m.youtube.com/embed/*",
+        "https://www.youtube-nocookie.com/embed/*",
+        "https://youtube-nocookie.com/embed/*"
+      ],
+      "js": [
+        "transcript-core.js",
+        "youtube.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_title": "SIC Asistente local"
+  },
+  "host_permissions": [
+    "https://raw.githubusercontent.com/*",
+    "https://innovacien.com/cursos/*"
+  ],
+  "permissions": [
+    "webNavigation",
+    "alarms",
+    "nativeMessaging"
+  ]
+}

@@ -1,0 +1,34 @@
+name: Local checks
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --check console/SIC_Prueba_Consola.js && node --check extension/panel.js && node --check extension/worker.js && node --check extension/youtube.js
+      - run: node tests/core.test.cjs
+      - run: node tests/recovery.test.cjs
+      - run: node --check extension/transcript-core.js && node tests/transcript.test.cjs
+      - run: node --check extension/study-export.js && node tests/study-export.test.cjs
+      - run: node --check extension/study-video.js && node tests/study-video.test.cjs
+      - run: node tests/live-update.test.cjs
+      - run: python -m py_compile bridge/sic_puente_v2.py
+
+  updater-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and run updater self-tests in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/SIC-Actualizar.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          & .\tools\SIC-Actualizar.ps1 -Mode SelfTest

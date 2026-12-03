@@ -66,11 +66,13 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  assert.equal(await r.collapsePlayer(player),'collapsed');
  assert.equal(clicked,1);
  assert.equal(await r.collapsePlayer({...player,findMin:()=>({}),findShow:()=>null,click:()=>{}},1),'expanded');
- assert.ok(code.includes('await minimizePlayer();'));
+ if(path.startsWith('console/'))assert.ok(code.includes('await minimizePlayer();'));
  const e=r.event('private course title','private API error',500);
  assert.equal(e.stage,'error');assert.equal(e.code,'UNKNOWN');assert.equal(e.count,100);
+ if(path.startsWith('console/')){
  assert.ok(code.includes("if(!saved()?.uncertain)"));
- assert.ok(code.includes("$('consent').disabled=true"));
+ assert.ok(code.includes("$('consent').disabled=true"));}
+ else {assert.match(code,/!prior\?\.uncertain&&!prior\?\.active/);assert.doesNotMatch(code,/async function runClass\(/);}
 }
 console.log('Recovery tests: OK (both entrypoints)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

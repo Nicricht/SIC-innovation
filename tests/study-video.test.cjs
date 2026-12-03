@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {parse,candidates}=require('../extension/study-video.js');
+const {parse,candidates,mount}=require('../extension/study-video.js');
 const base='https://innovacien.com/cursos/test',id='abcdefghijk',id2='12345678901';
 assert.deepEqual(parse('https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',base),{id,kind:'thumbnail'});
 assert.deepEqual(parse('https://www.youtube.com/embed/'+id,base),{id,kind:'link'});
@@ -16,3 +16,31 @@ assert.deepEqual(candidates(doc,perf,base,10),[{id,sources:['page:link']},{id:id
 assert.deepEqual(candidates({querySelectorAll:()=>[]},perf,base,20),[]);
 assert.equal(candidates({querySelectorAll:()=>[]},perf,base,0).length,2);
 console.log('Study video tests: 10 checks passed');
+
+// The study action belongs to the existing panel, not another floating overlay.
+const fs=require('node:fs');
+const manifest=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));
+const scripts=manifest.content_scripts.find(x=>x.matches.includes('https://innovacien.com/cursos/*')).js;
+assert.ok(scripts.indexOf('study-video.js')<scripts.indexOf('panel.js'));
+const source=fs.readFileSync('extension/panel.js','utf8');
+assert.match(source,/SICStudyVideo\.mount\(/);
+assert.match(source,/Obtener transcripción TXT/);
+assert.doesNotMatch(source,/onclick=testTranscript/);
+assert.match(source,/idle:!running&&!studyLaunching/);
+(async()=>{
+ let clicks, sent=[],busy=[],allowed=true;
+ const button={addEventListener:(type,fn)=>{assert.equal(type,'click');clicks=fn;}};
+ const panel={hidden:true,children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}};
+ const loc={href:base};
+ const doc={querySelectorAll:()=>[],createElement:()=>({})};
+ const perf={getEntriesByType:()=>[{name:'https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',startTime:5}],now:()=>10};
+ mount({button,panel,doc,perf,loc,canLaunch:()=>allowed,setBusy:v=>busy.push(v),send:async m=>{sent.push(m);return {ok:true};},schedule:()=>{}});
+ allowed=false;clicks();assert.equal(sent.length,0);
+ allowed=true;clicks();await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(sent,[{type:'sic-study-launch',id}]);
+ assert.deepEqual(busy,[true,false]);
+ assert.equal(panel.hidden,false);
+ assert.match(panel.children[0].textContent,/YouTube abierto/);
+ loc.href=base+'?claseId=2';clicks();assert.equal(sent.length,1);
+ console.log('Unified study panel: same extraction path, busy guard and route reset OK');
+})().catch(e=>{console.error(e);process.exitCode=1;});

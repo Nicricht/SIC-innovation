@@ -25,7 +25,7 @@ vm.runInContext(source.slice(start,end),ctx);
  state.version='0.4.15';unreachable=true;assert.equal(await u.tick(),'course-unreachable');assert.equal(calls,0);unreachable=false;
  change=true;assert.equal(await u.tick(),'course-changed');assert.equal(calls,0);change=false;tabs=[sender.tab];
  jobs=true;assert.equal(await u.tick(),'busy');assert.equal(calls,0);jobs=false;
- const yt={id:'id',frameId:0,tab:{id:2,url:'https://www.youtube.com/watch?v=abcdefghijk'}};
+ const yt={id:'id',frameId:0,url:'https://www.youtube.com/watch?v=abcdefghijk',tab:{id:2}};
  let allowed;
  u.guardStudyExport({type:'sic-study-export-begin'},yt,r=>{allowed=r.ok;});assert.equal(allowed,true);
  assert.equal(await u.tick(),'busy');assert.equal(calls,0);

@@ -39,6 +39,24 @@
     }
     return Array.from(found.values(),item=>({id:item.id,sources:[...item.sources]}));
   }
+  // The outer Flutter document may expose only a wrapper iframe. Reuse the
+  // worker's route-bound inspection of committed YouTube frames and title links.
+  async function embeddedCandidate({send,route,valid,wait}){
+    let previous=null,stable=0;
+    for(let i=0;i<8;i++){
+      if(!valid())return null;
+      let result;
+      try{result=await send({type:'sic-player-frames',url:route});}catch{return null;}
+      if(!valid()||result?.error==='CLASS_CHANGED')return null;
+      const ids=Array.isArray(result?.ids)?[...new Set(result.ids)]:[];
+      if(!result?.error&&!result?.unresolved&&ids.length===1&&typeof ids[0]==='string'&&/^[A-Za-z0-9_-]{11}$/.test(ids[0])){
+        stable=ids[0]===previous?stable+1:1;previous=ids[0];
+        if(stable>=3)return {id:previous,sources:['frame:link']};
+      }else{previous=null;stable=0;}
+      if(i<7)await wait(500);
+    }
+    return null;
+  }
   // Bound all provider requests. The input is the captured video only.
   const MAX_TEXT=192000, CHUNK=12000, MODEL='openai/gpt-oss-120b';
   function chunks(text){
@@ -78,7 +96,7 @@
   function sync(){
     if(route!==loc.href){route=loc.href;since=perf.now();panel.hidden=true;panel.replaceChildren();}
   }
-  let launching=false;
+  let launching=false,discovering=false;
   async function launch(item,expectedRoute){
     if(launching||!canLaunch()||expectedRoute!==loc.href)return;
     launching=true;setBusy(true);
@@ -150,11 +168,24 @@
       finally{launching=false;setBusy(false);}
     }
   }
+  async function discover(expectedRoute){
+    discovering=true;setBusy(true);
+    panel.hidden=false;
+    const info=doc.createElement('p');info.textContent='Buscando el video dentro del reproductor de YouTube…';panel.append(info);onStatus(info.textContent,'opening');
+    let item=null;
+    try{item=await embeddedCandidate({send,route:expectedRoute,valid:()=>loc.href===expectedRoute,wait});}
+    catch{}
+    finally{discovering=false;setBusy(false);}
+    if(loc.href!==expectedRoute)return;
+    if(item){void launch(item,expectedRoute);return;}
+    info.textContent='No se confirmó un video único en el reproductor. Comprueba el título o abre el video en YouTube.';onStatus(info.textContent,'error');
+  }
   button.addEventListener('click',()=>{
-    sync();if(launching||!canLaunch())return;
+    sync();if(launching||discovering||!canLaunch())return;
     panel.replaceChildren();
     const list=candidates(doc,perf,route,since);
     if(list.length===1){void launch(list[0],route);return;}
+    if(!list.length){void discover(route);return;}
     const intro=doc.createElement('p');
     intro.textContent=list.length?'Hay varios videos posibles. Elige uno para obtener su TXT automáticamente.':'No hay candidatos. Carga el reproductor y vuelve a buscar.';
     panel.append(intro);onStatus(intro.textContent,list.length?'choice':'error');
@@ -171,6 +202,6 @@
   });
   sync();schedule(sync,1000);
   }
-  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes};return;}
+  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes,embeddedCandidate};return;}
   if(window===window.top&&location.origin==='https://innovacien.com')globalThis.SICStudyVideo={mount,generateNotes};
 })();

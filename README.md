@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## Entrega 0.4.20 (candidato)
+## 0.4.21 (candidato): apuntes de estudio por Groq
+El botón Iniciar conserva el TXT local. Opcionalmente, si el usuario marca la autorización de transferencia y la política del curso lo permite, los subtítulos disponibles se envían por fragmentos al puente v2 ya existente (127.0.0.1:8765/analizar), modelo openai/gpt-oss-120b. Se crea un segundo TXT con apuntes y ejercicios originales. No se extraen, responden ni envían cuestionarios reales en este flujo. Si el puente no está activo, el navegador bloquea el acceso local o Groq devuelve un error, la transcripción local sigue disponible; se informa fallo de apuntes sin reintentos. Máximo 192000 caracteres por trabajo y 24 fragmentos de hasta 12000 caracteres; se conservan los límites del puente. No se guardan claves ni material en GitHub; el texto en tránsito interno se limita al ticket y se consume una vez. Se requiere validar la conexión real con el puente activo en Windows, no se usan claves en CI.
+
+## Entrega 0.4.20 (histórico)
 En Chrome, abre la clase y pulsa **Iniciar · Obtener transcripción TXT**. El panel usa el extractor de estudio de 0.4.19, abre YouTube, recoge subtítulos disponibles, solicita el TXT y reporta el resultado al panel. Si existen varios candidatos, pide elegir y verificar el título; si hay saltos, conserva la advertencia. No confirma el archivo físico: verifica la descarga del navegador. Puedes cerrar la pestaña de YouTube para interrumpir la extracción antes de solicitar el TXT. Las herramientas de versión, actualización y diagnóstico están bajo un desplegable. No se inicia ni responde un cuestionario desde este panel, ni se transfieren textos a Groq. No requiere F12, PowerShell o puente para obtener la transcripción cuando la extensión ya está instalada.
 
 Alcance de entrega: transcripción y exportación local por clase, no recorrido automático de varias clases ni resumen generativo. La sección histórica de versiones describe funciones de prototipos anteriores; no es una promesa de disponibilidad en este panel. Pruebas sintéticas en GitHub Actions; la nueva interfaz requiere comprobación real.

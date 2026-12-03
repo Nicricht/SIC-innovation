@@ -45,7 +45,7 @@
   host.style.cssText='position:fixed;bottom:18px;right:18px;z-index:2147483646;font:14px system-ui';
   const root=host.attachShadow({mode:'closed'});
   const button=document.createElement('button');
-  button.textContent='SIC · Video de estudio';
+  button.textContent='SIC · Obtener transcripción';
   button.style.cssText='background:#26364c;color:white;border:1px solid #91abc8;border-radius:8px;padding:10px 14px;cursor:pointer';
   const panel=document.createElement('section');
   panel.hidden=true;
@@ -56,27 +56,35 @@
     if(location.pathname.startsWith('/cursos/')){if(!host.isConnected)document.body.append(host);}
     else host.remove();
   }
+  let launching=false;
+  async function launch(item,expectedRoute){
+    if(launching||expectedRoute!==location.href)return;
+    launching=true;button.disabled=true;
+    panel.replaceChildren();panel.hidden=false;
+    const msg=document.createElement('p');
+    msg.textContent='Abriendo YouTube para obtener y guardar el TXT automáticamente…';
+    panel.append(msg);
+    try{
+      const r=await chrome.runtime.sendMessage({type:'sic-study-launch',id:item.id});
+      msg.textContent=r?.ok?'YouTube abierto. SIC buscará y guardará la transcripción sin más clics. Comprueba que el título corresponde a la clase.':'No se pudo iniciar. Comprueba que SIC no esté actualizándose y vuelve a intentar.';
+    }catch{msg.textContent='Actualiza o refresca SIC cuando sea seguro y vuelve a intentar.';}
+    finally{launching=false;button.disabled=false;}
+  }
   button.addEventListener('click',()=>{
-    sync();
-    if(!panel.hidden){panel.hidden=true;return;}
+    sync();if(launching)return;
     panel.replaceChildren();
-    const intro=document.createElement('p');
-    intro.textContent='Confirma el video de esta clase antes de abrirlo. Los recursos del navegador pueden pertenecer a otra clase.';
-    panel.append(intro);
     const list=candidates(document,performance,route,since);
-    if(!list.length){
-      const msg=document.createElement('p');msg.textContent='No hay enlaces candidatos. Carga el reproductor de la clase y vuelve a buscar.';panel.append(msg);
-    }
+    if(list.length===1){void launch(list[0],route);return;}
+    const intro=document.createElement('p');
+    intro.textContent=list.length?'Hay varios videos posibles. Elige uno para obtener su TXT automáticamente.':'No hay candidatos. Carga el reproductor y vuelve a buscar.';
+    panel.append(intro);
+    const expectedRoute=route;
     for(const item of list.slice(0,20)){
-      const a=document.createElement('a');
-      a.href='https://www.youtube.com/watch?v='+item.id;
-      a.target='_blank';a.rel='noopener noreferrer';
-      a.textContent='Abrir video '+item.id+' en YouTube';
-      a.style.cssText='display:block;color:#b9deff;margin:10px 0;overflow-wrap:anywhere';
-      a.addEventListener('click',e=>{if(route!==location.href||!confirm('¿Abrir este candidato para comprobar que corresponde a la clase y estudiar su transcripción?'))e.preventDefault();});
-      const label=document.createElement('small');
-      label.textContent=item.sources.includes('page:link')?'Enlace en la página; comprobar identidad.':'Candidato de imagen o recurso; no verificado.';
-      panel.append(label,a);
+      const choice=document.createElement('button');
+      choice.textContent='Obtener transcripción · '+item.id;
+      choice.style.cssText='display:block;margin:10px 0;padding:8px;cursor:pointer';
+      choice.addEventListener('click',()=>{void launch(item,expectedRoute);});
+      panel.append(choice);
     }
     if(list.length>20){const p=document.createElement('p');p.textContent='Hay más candidatos. Verifica el enlace desde el reproductor.';panel.append(p);}
     panel.hidden=false;

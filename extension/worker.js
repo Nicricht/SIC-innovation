@@ -208,7 +208,7 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
      if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
      const t=tickets.get(m.token),o=outcomes.get(m.token);
      if(t?.source===s.tab.id&&t.route===url.href){reply({status:'working'});return;}
-     if(o?.source===s.tab.id&&o.route===url.href){const result=o.result;reply(result);if(result.studyText)delete result.studyText;return;}
+     if(o?.source===s.tab.id&&o.route===url.href){const result={...o.result};delete o.result.studyText;reply(result);return;}
      reply({status:'unknown'});return;
    }
    if(m?.type==='sic-study-launch'){

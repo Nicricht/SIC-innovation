@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.21 (candidato): apuntes de estudio por Groq
+## 0.4.22 (candidato): captura local concurrente
+El botón existente conserva el flujo de YouTube. Al marcar la autorización de captura local de material de práctica/revisión ya accesible, YouTube abre en segundo plano y se reutiliza el recorrido Flutter de la consola para capturar preguntas visibles y semánticas. Se espera a ambos resultados antes de solicitar el TXT conjunto; si solo hay preguntas, se solicita un TXT independiente. El TXT de YouTube se conserva por separado. No se pulsa Comenzar cuestionario, no se marcan ni envían respuestas, ni se envían preguntas a Groq. El permiso de Groq existente sigue limitado a subtítulos y apuntes opcionales. La captura se detiene al cambiar de clase, retirar el permiso o agotar 90 segundos. Pendiente validar Flutter, descarga y throttling de pestañas de fondo en Chrome real. No se modifica el actualizador.
+
+## 0.4.21 (histórico): apuntes de estudio por Groq
 El botón Iniciar conserva el TXT local. Opcionalmente, si el usuario marca la autorización de transferencia y la política del curso lo permite, los subtítulos disponibles se envían por fragmentos al puente v2 ya existente (127.0.0.1:8765/analizar), modelo openai/gpt-oss-120b. Se crea un segundo TXT con apuntes y ejercicios originales. No se extraen, responden ni envían cuestionarios reales en este flujo. Si el puente no está activo, el navegador bloquea el acceso local o Groq devuelve un error, la transcripción local sigue disponible; se informa fallo de apuntes sin reintentos. Máximo 192000 caracteres por trabajo y 24 fragmentos de hasta 12000 caracteres; se conservan los límites del puente. No se guardan claves ni material en GitHub; el texto en tránsito interno se limita al ticket y se consume una vez. Se requiere validar la conexión real con el puente activo en Windows, no se usan claves en CI.
 
 ## Entrega 0.4.20 (histórico)

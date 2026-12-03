@@ -36,3 +36,6 @@ console.log({ observed: segments.length, extracted: captions.length, characters:
 ```
 
 Verified for this observed YouTube layout only. No proof of universal compatibility, absence of duplicates, or complete caption accuracy. The production extension and its release remain unchanged.
+
+## Fourth verified checkpoint: local TXT export
+The user exported the cleaned visible transcript to a local UTF-8 text file and provided the file for verification. Reading it confirmed 95,724 Unicode characters, 1,288 lines, and 97,888 bytes, matching the prior extraction counts. Export used a text/plain UTF-8 Blob, an object URL, and a download anchor, then revoked the object URL. This confirms the manual study-text export for the observed layout. No transcript content is committed. Production code, release, updater and assessment actions remain unchanged.

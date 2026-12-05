@@ -60,9 +60,9 @@ function playerFrame(frame){
  try{
    const u=new URL(frame.url);
    if(u.protocol!=='https:'||u.username||u.password||u.port||!['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname))return null;
+   if(/^\/embed\/?$/.test(u.pathname)||/^\/embed\/(?:videoseries|live_stream)\/?$/.test(u.pathname))return {dynamic:true};
    const match=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
    if(match)return {id:match[1]};
-   if(/^\/embed\/?$/.test(u.pathname)||/^\/embed\/(?:videoseries|live_stream)\/?$/.test(u.pathname))return {dynamic:true};
  }catch{}
  return null;
 }

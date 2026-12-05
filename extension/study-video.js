@@ -17,7 +17,7 @@
       } else if(thumbHosts.has(u.hostname)) {
         id=u.pathname.match(/^\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\/[^/]+$/)?.[1]; kind='thumbnail';
       }
-      return /^[A-Za-z0-9_-]{11}$/.test(id||'')?{id,kind}:null;
+      return /^[A-Za-z0-9_-]{11}$/.test(id||'')&&!['videoseries','live_stream'].includes(id)?{id,kind}:null;
     } catch {return null;}
   }
   function candidates(doc, perf, base, since=0) {

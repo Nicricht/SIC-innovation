@@ -7,6 +7,8 @@ assert.deepEqual(parse('https://www.youtube.com/embed/'+id,base),{id,kind:'link'
 assert.deepEqual(parse('https://youtu.be/'+id,base),{id,kind:'link'});
 assert.equal(parse('https://www.youtube.com.evil.test/watch?v='+id,base),null);
 assert.equal(parse('http://www.youtube.com/watch?v='+id,base),null);
+assert.equal(parse('https://www.youtube.com/embed/videoseries?list=test',base),null);
+assert.equal(parse('https://www.youtube.com/embed/live_stream?channel=test',base),null);
 assert.equal(parse('https://www.youtube.com/watch?v=short',base),null);
 assert.equal(parse('https://innovacien.com/assets/packages/youtube_player_iframe/assets/player.html',base),null);
 const el=(tag,url,hidden=false)=>({tagName:tag,closest:()=>hidden?{}:null,getAttribute:()=>url});

@@ -15,7 +15,7 @@ function publicPlayerId(raw,base,poster=false){
      else id=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/)?.[1];
    }else if(u.hostname==='youtu.be')id=u.pathname.match(/^\/([\w-]{11})\/?$/)?.[1];
    else if(poster&&['i.ytimg.com','img.youtube.com'].includes(u.hostname))id=u.pathname.match(/^\/vi(?:_webp)?\/([\w-]{11})\//)?.[1];
-   return /^[\w-]{11}$/.test(id||'')?id:null;
+   return /^[\w-]{11}$/.test(id||'')&&!['videoseries','live_stream'].includes(id)?id:null;
  }catch{return null;}
 }
 function embeddedIds(){

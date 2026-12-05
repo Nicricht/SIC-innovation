@@ -153,13 +153,38 @@
     }
     if(!response?.ok)throw Error('Puente local HTTP '+response?.status+'. No se consultó Groq.');
   }
-  function createBudgetRequest(send,request=fetch,valid=()=>true){
+  async function ensureBridge(send,request=fetch,valid=()=>true,wait=ms=>new Promise(r=>setTimeout(r,ms))){
+    if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+    try{await checkBridge(request);return;}catch(e){
+      // HTTP errors do not imply a stopped process. Do not start another.
+      if(!e.message.startsWith('Puente local no accesible.'))throw e;
+    }
+    if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+    try{
+      if(typeof navigator!=='undefined'&&navigator.permissions&&
+         (await navigator.permissions.query({name:'loopback-network'})).state==='denied'){
+        throw Error('SIC_LOOPBACK_DENIED');
+      }
+    }catch(e){if(e.message==='SIC_LOOPBACK_DENIED')throw Error('Chrome no permite acceso local a Innovacien. No se consultó Groq.');}
+    const r=await send({type:'sic-bridge-start'});
+    if(!r?.ok){
+      const errors={KEY_MISSING:'Falta la clave Groq guardada en Windows.',HOST_OUTDATED:'El host Windows necesita la migración aprobada de SIC.',INVALID_REQUEST:'El host Windows necesita la migración aprobada de SIC.',PORT_IN_USE:'El puerto local ya está ocupado; comprueba el puente existente.',STALE_VERSION:'La versión del host y la extensión no coinciden.',BUSY:'SIC está actualizándose.'};
+      throw Error((errors[r?.error]||'No se pudo iniciar el puente local.')+' Transcripción conservada; no se consultó Groq.');
+    }
+    for(let i=0;i<8;i++){
+      await wait(350);
+      if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+      try{await checkBridge(request);return;}catch(e){if(!e.message.startsWith('Puente local no accesible.'))throw e;}
+    }
+    throw Error('No se confirmó el arranque del puente. No se consultó Groq.');
+  }
+  function createBudgetRequest(send,request=fetch,valid=()=>true,prepare=checkBridge){
     const messages={context:'La solicitud excede el presupuesto por minuto. Reduce el contexto.',busy:'Otra consulta de Groq está activa.',cooldown:'Groq está en pausa por límite de velocidad.',day:'Presupuesto diario de SIC agotado.',minute:'Presupuesto por minuto de SIC agotado.',storage:'No se pudo comprobar la cuota local. Consulta bloqueada.',invalid:'Solicitud fuera de límites.'};
     return async(url,options)=>{
       if(url!=='http://127.0.0.1:8765/analizar')throw Error('Destino del puente no permitido.');
       const body=JSON.parse(options.body),cap=body.max_completion_tokens;
       if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
-      await checkBridge(request);
+      await prepare(request);
       if(!valid()||options.signal?.aborted)throw Error('Cambió la clase o se retiró el permiso.');
       const r=await send({type:'sic-groq-reserve',inputBytes:utf8(body.prompt),outputCap:cap});
       if(!r?.ok||typeof r.token!=='string')throw Error(messages[r?.reason]||'No se pudo reservar cuota de Groq.');
@@ -260,7 +285,7 @@
         else{
           onStatus('Groq · reservando cuota para una consulta…','ai');
           try{
-            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI(),request:createBudgetRequest(send,fetch,()=>valid()&&allowAI())});
+            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI(),request:createBudgetRequest(send,fetch,()=>valid()&&allowAI(),request=>ensureBridge(send,request,()=>valid()&&allowAI()))});
             record=await library.patch(expectedRoute,item.id,record.revision,{notes:[...(record.notes||[]),note].slice(-8)});
             onStatus('Apuntes guardados · '+note.inputChars+' caracteres enviados'+(note.usage?' · '+note.usage.total_tokens+' tokens reales':' · tokens reales no informados por el puente')+'.','ai-done');
           }catch(e){onStatus('Transcripción guardada; apuntes pendientes: '+e.message,'ai-error');}
@@ -394,6 +419,6 @@
   });
   sync();schedule(sync,1000);
   }
-  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes,embeddedCandidate,createLibrary,libraryKey,compactContext,generateCompactNotes,recordText,createBudgetRequest,checkBridge};return;}
+  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes,embeddedCandidate,createLibrary,libraryKey,compactContext,generateCompactNotes,recordText,createBudgetRequest,checkBridge,ensureBridge};return;}
   if(window===window.top&&location.origin==='https://innovacien.com')globalThis.SICStudyVideo={mount,generateNotes,createLibrary,showRecord};
 })();

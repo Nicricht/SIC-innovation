@@ -1,7 +1,7 @@
 # SIC Asistente: user-owned, CI-gated Windows updater. No admin or policy changes.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Run','Status','Uninstall','SelfTest','Native')]
+    [ValidateSet('Install','Run','Status','Uninstall','SelfTest','Native','Bridge')]
     [string]$Mode = 'Install',
     [string]$ExtensionPath,
     [string]$BootstrapCommit,
@@ -16,6 +16,7 @@ $Workflow = '437954689'
 $Bootstrap = '2547ee6edf6a81ce6b5be4630c7dbdd95186ebe1'
 $BootstrapRun = '46856484039'
 $Task = 'SIC Asistente - Actualizador'
+$BridgeTask = 'SIC Asistente - Puente local'
 $HomeDir = Join-Path $env:LOCALAPPDATA 'SIC-Asistente-Updater'
 $Config = Join-Path $HomeDir 'config.json'
 $Receipt = Join-Path $HomeDir 'pending.json'
@@ -232,10 +233,53 @@ function Write-NativeMessage($Stream,$Value) {
 function Test-NativeRequest($Request) {
     return ($null -ne $Request -and @($Request.PSObject.Properties).Count -eq 2 -and
         $null -ne $Request.PSObject.Properties['op'] -and $null -ne $Request.PSObject.Properties['version'] -and
-        $Request.op -cin @('apply','check') -and $Request.version -match '^\d{1,5}\.\d{1,5}\.\d{1,5}$')
+        $Request.op -cin @('apply','check','bridge-start') -and $Request.version -match '^\d{1,5}\.\d{1,5}\.\d{1,5}$')
+}
+# No arbitrary program, path, URL or argument can arrive from Chrome.
+function Get-BridgeScript {
+    $cfg = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
+    $dest = Assert-Target ([string]$cfg.extensionPath)
+    $file = Join-Path $dest 'bridge\sic_puente_v2.py'
+    foreach ($p in @((Split-Path -Parent $file),$file)) {
+        if (-not (Test-Path -LiteralPath $p) -or ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Verified bridge package unavailable.'
+        }
+    }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Bridge script unavailable.' }
+    return $file
+}
+function Test-BridgePort {
+    return (@(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue).Count -gt 0)
+}
+function Request-BridgeStart($Request) {
+    $cfg = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
+    $dest = Assert-Target ([string]$cfg.extensionPath)
+    $m = Get-Manifest (Join-Path $dest 'manifest.json')
+    if ($m.version -cne $Request.version) { return @{ok=$false;error='STALE_VERSION'} }
+    if (Test-BridgePort) { return @{ok=$false;error='PORT_IN_USE'} }
+    if (-not [Environment]::GetEnvironmentVariable('GROQ_API_KEY','User')) { return @{ok=$false;error='KEY_MISSING'} }
+    if (-not (Get-ScheduledTask -TaskName $BridgeTask -ErrorAction SilentlyContinue)) { return @{ok=$false;error='HOST_OUTDATED'} }
+    $null = Get-BridgeScript
+    Start-ScheduledTask -TaskName $BridgeTask
+    return @{ok=$true;status='starting'}
+}
+function Run-Bridge {
+    # Task runs interactively as the current user, not SYSTEM. No startup trigger.
+    if (Test-BridgePort) { return }
+    $file = Get-BridgeScript
+    $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $env:GROQ_API_KEY = [Environment]::GetEnvironmentVariable('GROQ_API_KEY','User')
+    if (-not $env:GROQ_API_KEY) { throw 'Missing local Groq credential.' }
+    try {
+        & $python.Source $file
+        if ($LASTEXITCODE -ne 0) { throw 'Bridge process exited with error.' }
+    } finally {
+        Remove-Item Env:GROQ_API_KEY -ErrorAction SilentlyContinue
+    }
 }
 function Invoke-NativeUpdate($Request) {
     if (-not (Test-NativeRequest $Request)) { return @{ok=$false; error='INVALID_REQUEST'} }
+    if ($Request.op -ceq 'bridge-start') { return (Request-BridgeStart $Request) }
     # Download and verification do not change the installed extension. The
     # browser must still obtain fresh idle confirmations before applying.
     if ($Request.op -ceq 'check') {
@@ -368,6 +412,10 @@ function Install-Updater {
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4)
     Register-ScheduledTask -TaskName $Task -Action $action -Trigger @($repeat,$logon) -Principal $principal -Settings $settings -Description 'Updates only SIC from its CI-approved GitHub channel with coordinated Chrome extension reload.' -Force | Out-Null
+    # Demand-start only, without a trigger or elevated rights. Ignore concurrent starts.
+    $bridgeAction = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $localScript + '" -Mode Bridge')
+    $bridgeSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskName $BridgeTask -Action $bridgeAction -Principal $principal -Settings $bridgeSettings -Description 'On-demand SIC study bridge, started only by an explicit authorized study action.' -Force | Out-Null
     Note "Updater registered. Current extension: $($m.version). Checks every minute. On-demand check requires extension 0.4.28; live apply requires idle course tabs."
     Start-ScheduledTask -TaskName $Task
 }
@@ -396,6 +444,8 @@ function Self-Test {
     $ms.Dispose()
     if (-not (Test-NativeRequest ([pscustomobject]@{op='check';version='0.4.28'}))) { throw 'On-demand check rejected.' }
     if (Test-NativeRequest ([pscustomobject]@{op='check';version='0.4.28';url='https://example.org'})) { throw 'Unexpected check parameter accepted.' }
+    if (-not (Test-NativeRequest ([pscustomobject]@{op='bridge-start';version='0.4.29'}))) { throw 'Bridge start rejected.' }
+    if (Test-NativeRequest ([pscustomobject]@{op='bridge-start';version='0.4.29';path='C:\other'})) { throw 'Unexpected bridge argument accepted.' }
     if (Test-NativeRequest ([pscustomobject]@{op='exec';version='0.4.12'})) { throw 'Unexpected native operation accepted.' }
     if (Test-NativeRequest ([pscustomobject]@{op='apply';version='0.4.12';path='C:\other'})) { throw 'Unexpected native parameter accepted.' }
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('sic-test-'+[guid]::NewGuid().ToString('N'))
@@ -414,12 +464,13 @@ function Self-Test {
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 switch ($Mode) {
     'Native' { Run-Native }
+    'Bridge' { Run-Bridge }
     'Install' { Install-Updater }
     'Run' { try { $null = Run-Update } catch { Note "Update deferred: $($_.Exception.Message)"; exit 1 } }
     'Status' {
         Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $Log) { Get-Content -LiteralPath $Log -Tail 12 }
     }
-    'Uninstall' { Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $NativeRegistry) { Remove-Item -LiteralPath $NativeRegistry -Force }; Note 'Updater disabled. Extension and backups retained.' }
+    'Uninstall' { Stop-ScheduledTask -TaskName $BridgeTask -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $BridgeTask -Confirm:$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $NativeRegistry) { Remove-Item -LiteralPath $NativeRegistry -Force }; Note 'Updater disabled. Extension and backups retained.' }
     'SelfTest' { Self-Test }
 }

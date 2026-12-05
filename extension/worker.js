@@ -405,10 +405,22 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
    return {reserve,settle,stats,handle,start:()=>api.runtime.onMessage.addListener(handle)};
  }
 
+function createBridgeStarter(api,isApplying=()=>false){
+  return (m,s,reply)=>{
+    if(m?.type!=='sic-bridge-start')return;
+    if(s.id!==api.runtime.id||s.frameId!==0||!Number.isInteger(s.tab?.id))return;
+    try{const u=new URL(s.url||s.tab.url);if(u.origin!=='https://innovacien.com'||!u.pathname.startsWith('/cursos/'))return;}catch{return;}
+    if(Object.keys(m).length!==1||isApplying()){reply({ok:false,error:'BUSY'});return;}
+    void api.runtime.sendNativeMessage('com.nicricht.sic_updater',{op:'bridge-start',version:api.runtime.getManifest().version})
+      .then(r=>reply({ok:r?.ok===true,error:r?.error||null}),()=>reply({ok:false,error:'HOST_OUTDATED'}));
+    return true;
+  };
+}
 if(chrome.alarms&&chrome.runtime.sendNativeMessage){
  let updater;
  const study=createStudyLaunch(chrome,()=>crypto.randomUUID(),()=>!updater?.isApplying());
  updater=createLiveUpdater(chrome,()=>jobs.size>0||study.busy());
  const groqQuota=createGroqQuota(chrome,()=>crypto.randomUUID());
  study.start();groqQuota.start();updater.start();
+ chrome.runtime.onMessage.addListener(createBridgeStarter(chrome,()=>updater.isApplying()));
 }

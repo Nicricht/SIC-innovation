@@ -9,3 +9,5 @@ La prueba de identidad detectó un iframe srcdoc accesible y un iframe interno i
 Prueba real en contexto DevTools del iframe youtube-nocookie: un elemento video, cero enlaces de título y cero miniaturas del reproductor. Se añade diagnóstico de solo lectura de métodos expuestos por el elemento del reproductor, sin almacenar IDs. Pendiente validar disponibilidad y consistencia.
 
 Resultado real positivo: en contexto youtube-nocookie /embed/, el elemento reproductor existe y getVideoUrl/getVideoData devolvieron identificadores válidos coincidentes. Se implementa puente MAIN/aislado limitado a la identidad del video, sin guardar identificadores reales. La prueba en consola no certifica aún la extensión instalada.
+
+Prueba real en YouTube: el control Mostrar transcripción fue encontrado y el DOM expuso 1288 segmentos en 2,89 s, con 142819 caracteres de innerText y cero descargas solicitadas por el script. Es un conteo bruto, no una prueba de cobertura. Siguiente prueba: ejecutar los mismos selectores y validación de extremos del extractor de producción; copiar únicamente métricas, sin texto de clase ni identificadores.

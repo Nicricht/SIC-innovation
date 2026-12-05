@@ -2,6 +2,9 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
+## Laboratorio sintético del desafío (separado de Chrome)
+`node lab/sic-challenge.cjs` ejecuta en una sola acción un cuestionario ficticio fijo, selección de contexto por pregunta, contrato JSON, validación de identificadores y evidencia, abstención y comparación con respuestas conocidas. Por defecto utiliza un proveedor simulado sin red. Una ejecución explícita con `--groq` consulta el puente local existente una sola vez, exclusivamente con los mismos datos ficticios y límite de salida de 1000 tokens; no consume cuota del contador Chrome (sí puede consumir cuota de Groq). El laboratorio no acepta entradas externas, no se incluye en el paquete de extensión y no interactúa con Innovacien ni modifica progreso. La caché del laboratorio dura la vida del proceso. La prueba real de Groq para este contrato aún no se ha ejecutado. Las pruebas autorizadas sobre la plataforma requieren alcance identificado; este laboratorio no lo configura.
+
 ## 0.4.29 (candidato): recuperación de actualización con Chrome abierto
 Inspección paralela de pestañas, un reintento ante falta de respuesta, detección de pestañas descartadas con segunda comprobación, diagnóstico individual (trabajo activo, versión anterior, ausencia de respuesta o checkpoint legado) y botón para enfocar exclusivamente una pestaña del curso por acción explícita. No se recargan páginas ni se ignoran pestañas activas desconocidas. La primera transición desde un panel anterior puede requerir F5 en cada pestaña de Innovacien cargada, sin cerrar Chrome. Pruebas sintéticas; instalación real pendiente.
 

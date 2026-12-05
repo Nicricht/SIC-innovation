@@ -19,6 +19,7 @@ jobs:
       - run: node --check extension/study-video.js && node tests/study-video.test.cjs
       - run: node tests/study-one-click.test.cjs
       - run: node tests/groq-quota.test.cjs
+      - run: node tests/challenge-lab.test.cjs && node lab/sic-challenge.cjs
       - run: node tests/live-update.test.cjs
       - run: cmp bridge/sic_puente_v2.py extension/bridge/sic_puente_v2.py && python -m py_compile bridge/sic_puente_v2.py
 

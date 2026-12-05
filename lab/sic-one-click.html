@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>SIC · Laboratorio aislado</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#f4f6f8;color:#172638;margin:0}main{max-width:720px;margin:48px auto;padding:28px;background:white;border:1px solid #d8e0e6;border-radius:16px}h1{font-size:25px;margin:8px 0}p{line-height:1.55}small{color:#526478}button{background:#175c85;color:white;border:0;border-radius:8px;padding:12px 20px;font:600 16px system-ui;cursor:pointer}button:disabled{opacity:.65;cursor:wait}pre{white-space:pre-wrap;background:#edf2f6;padding:16px;border-radius:8px;font:14px monospace}ol{line-height:1.7}
+</style>
+<main><small>SIC / PRUEBA LOCAL SIN RED</small><h1>Laboratorio de una sola acción</h1><p>Prueba ficticia con proveedor simulado. No se conecta a Innovacien ni a Groq. No registra progreso académico.</p><button id="run">Ejecutar laboratorio</button><p id="status" role="status">Preparado.</p><ol id="stages"></ol><pre id="output" hidden></pre></main>
+<script>
+'use strict';
+(() => {
+  const button=document.getElementById('run'), status=document.getElementById('status'), output=document.getElementById('output'), stages=document.getElementById('stages');
+  let active=null, completed=null, runs=0, submissions=0;
+  const expected=Object.freeze([2,1,null]);
+  const fixture=Object.freeze([
+    Object.freeze({question:'¿Cuántas ruedas tiene Zeta?',options:Object.freeze(['Dos','Cuatro','Seis'])}),
+    Object.freeze({question:'¿De qué color es su batería?',options:Object.freeze(['Azul','Roja','Verde'])}),
+    Object.freeze({question:'¿Cuánto pesa Zeta?',options:Object.freeze(['10 kg','20 kg','30 kg'])})
+  ]);
+  function record(text){const li=document.createElement('li');li.textContent=text;stages.append(li);}
+  function check(value,message){if(!value)throw Error(message);}
+  function render(data){output.hidden=false;output.textContent=JSON.stringify(data,null,2);status.textContent=data.aprobado?'Laboratorio aprobado.':'Error en laboratorio.';}
+  async function execute(){
+    if(active)return active;
+    if(completed){const reused={...completed,reutilizado:true};render(reused);return reused;}
+    button.disabled=true;status.textContent='Ejecutando…';stages.replaceChildren();
+    const task=(async()=>{
+      const lab=document.createElement('div');
+      const start=performance.now();
+      lab.innerHTML='<button>Cuestionario</button>';
+      const access=lab.querySelector('button');
+      access.onclick=()=>{access.textContent='Comenzar';access.onclick=()=>{
+        lab.replaceChildren();
+        fixture.forEach((q,i)=>{const section=document.createElement('section');const h=document.createElement('h3');h.textContent=q.question;section.append(h);
+          q.options.forEach(text=>{const label=document.createElement('label');const input=document.createElement('input');input.type='radio';input.name='fixture-'+i;label.append(input,text);section.append(label);});lab.append(section);});
+      };};
+      access.click();check(access.textContent==='Comenzar','Apertura incorrecta');record('Apertura simulada');
+      access.click();const sections=[...lab.querySelectorAll('section')];check(sections.length===3,'Captura incompleta');
+      const questions=sections.map(s=>({question:s.querySelector('h3').textContent,options:[...s.querySelectorAll('label')].map(l=>l.textContent)}));
+      check(questions.every((q,i)=>q.question===fixture[i].question&&q.options.join('|')===fixture[i].options.join('|')),'Datos incorrectos');record('3 preguntas y 9 alternativas capturadas');
+      runs++;await new Promise(resolve=>setTimeout(resolve,100));
+      const simulated=JSON.parse(JSON.stringify(expected));check(simulated.every((v,i)=>v===expected[i]),'Respuesta inválida');record('Proveedor simulado: 2 respuestas y una abstención');
+      simulated.forEach((v,i)=>{if(v!==null)sections[i].querySelectorAll('input')[v-1].click();});
+      const selected=sections.map(s=>{const i=[...s.querySelectorAll('input')].findIndex(e=>e.checked);return i<0?null:i+1;});
+      check(selected.every((v,i)=>v===expected[i]),'Selección inválida');record('Selección y abstención verificadas');
+      submissions++;record('Envío simulado único; sin conexión externa');
+      completed=Object.freeze({aprobado:true,entorno:'laboratorio-aislado',proveedor:'simulado',preguntas:3,alternativas:9,respuestas:Object.freeze(selected),consultasGroq:0,ejecuciones:runs,enviosSimulados:submissions,reutilizado:false,tiempoMs:Math.round(performance.now()-start)});
+      render(completed);return completed;
+    })();
+    active=task;
+    try{return await task;}catch(e){status.textContent='Error: '+e.message;throw e;}finally{active=null;button.disabled=false;}
+  }
+  button.addEventListener('click',()=>{execute().catch(()=>{});});
+  // Only this isolated page exposes the fixed-fixture test entry point.
+  Object.defineProperty(window,'sicLabRun',{value:execute,writable:false});
+})();
+</script>
+</html>

@@ -1,7 +1,18 @@
 # AGENTS.md — SIC Asistente
 
 ## Alcance y objetivo
-Estas instrucciones rigen el repositorio completo. El objetivo es minimizar la intervención del usuario y mantener una distribución segura, reproducible y verificable de las funciones de estudio de SIC (transcripciones, exportación y material de repaso). No automatizar respuestas ni envíos de evaluaciones, ni simular asistencia o cumplimiento académico. Respetar permisos, privacidad y reglas de las plataformas.
+Estas instrucciones rigen el repositorio completo. El objetivo es desarrollar una automatización integral, reproducible y verificable, con una única acción inicial, para el desafío técnico de Innovacien, además de conservar las funciones de estudio existentes.
+
+- El entorno del desafío puede ser la propia plataforma Innovacien, exclusivamente en los cursos y cuestionarios expresamente habilitados por su responsable para pruebas de automatización. No se exige una plataforma simulada como entorno final cuando la autorización específica permite usar la plataforma real.
+- El objetivo técnico incluye detección de clases, extracción y organización de transcripciones, apertura y captura de cuestionarios autorizados, selección de contexto relevante, integración con IA, identificación de alternativas, selección y envío en pruebas autorizadas, comprobación del resultado de la prueba, avance entre clases habilitadas, recuperación y evidencias. Para las pruebas automatizadas locales se podrán usar datos y cuestionarios sintéticos.
+- Antes de habilitar interacciones que cambien el estado de la plataforma, identificar el curso/cuenta de prueba, confirmar el alcance de su autorización y registrar evidencia mínima de ese alcance sin publicar correos privados, credenciales ni contenido del curso. Las evaluaciones académicas ordinarias y los cursos no habilitados quedan fuera; no registrar progreso académico ficticio ni obtener acreditaciones por sustitución del trabajo del estudiante.
+- Mantener un modo de estudio no invasivo por defecto y separar el modo de prueba autorizado mediante controles explícitos de alcance. No eludir controles de acceso, límites ni protecciones de la plataforma; detener la ejecución ante destinos ambiguos o no autorizados.
+- Priorizar velocidad, reducción de tokens, almacenamiento local ordenado, idempotencia y recuperación; documentar resultados comprobados y limitaciones. Las pruebas sintéticas no equivalen a una certificación de funcionamiento en la plataforma real.
+
+### Regla funcional de Groq en el desafío
+- En el modo de prueba autorizado, Groq recibe las preguntas de prueba y el contexto relevante de las transcripciones, analiza las alternativas y devuelve un JSON estructurado con las respuestas identificadas y su fundamento. El motor no debe sustituir ese objetivo por la generación de apuntes o ejercicios nuevos. El modo de estudio conserva su finalidad independiente.
+- El flujo debe ser de una sola acción inicial dentro del alcance permitido. No exigir pasos manuales repetitivos de diagnóstico durante el uso normal; conservar los controles de autorización, privacidad, presupuesto y recuperación.
+- La declaración del objetivo técnico no equivale a registrar un curso o cuenta como autorizados. Las pruebas sintéticas pueden desarrollarse y ejecutarse sin datos reales; las interacciones con evaluaciones académicas ordinarias quedan excluidas.
 
 ## Regla obligatoria: actualizar desde GitHub
 - Leer este archivo antes de cada cambio. Revisar las ramas, PR, manifest y estado de CI reales; no asumir que la rama publicada coincide con la versión instalada.

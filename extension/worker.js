@@ -214,7 +214,7 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
    if(m?.type==='sic-study-launch'){
      if(url.origin!=='https://innovacien.com'||!url.pathname.startsWith('/cursos/'))return;
      if(!validId(m.id)||!canStart()||[...tickets.values()].some(t=>t.source===s.tab.id)){reply({ok:false});return;}
-     const token=nonce(),t={source:s.tab.id,route:url.href,tab:null,id:m.id,studyAI:m.studyAI===true,studyLocal:m.studyLocal===true,claimed:false,until:now()+120000};
+     const token=nonce(),t={source:s.tab.id,route:url.href,tab:null,id:m.id,studyAI:m.studyAI===true,studyLocal:m.studyLocal===true,persist:m.persist===true,claimed:false,until:now()+120000};
      tickets.set(token,t);
      void (async()=>{
        try{
@@ -230,12 +230,43 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
    if(!t||t.tab!==s.tab.id||t.id!==url.searchParams.get('v')||t.id!==m.id){reply({ok:false});return;}
    if(m.type==='sic-study-claim'){
      if(t.claimed){reply({ok:false});return;}
-     t.claimed=true;reply({ok:true,studyAI:t.studyAI,...(t.studyLocal?{studyLocal:true}:{})});return;
+     t.claimed=true;reply({ok:true,studyAI:t.studyAI,...(t.studyLocal?{studyLocal:true}:{}),...(t.persist?{persist:true}:{})});return;
    }
    if(!t.claimed){reply({ok:false});return;}
    if(m.type==='sic-study-done'){
      const segments=Number.isInteger(m.segments)&&m.segments>=4&&m.segments<=100000?m.segments:0;
      const gaps=Number.isInteger(m.gaps)&&m.gaps>=0&&m.gaps<=segments?m.gaps:0;
+     if(t.persist){
+       if(t.saving){reply({ok:false});return;}
+       t.saving=true;
+       void (async()=>{
+         let result={status:'error'};
+         try{
+           const rows=m.rows;
+           if(m.saved!==true||!segments||!Array.isArray(rows)||rows.length!==segments)throw Error('Invalid transcript');
+           let size=0,prev=-1;
+           for(const row of rows){
+             if(!row||!Number.isInteger(row.sec)||row.sec<prev||row.sec<0||typeof row.text!=='string'||!row.text.trim())throw Error('Invalid row');
+             prev=row.sec;size+=row.text.length+1;
+             if(size>1000001)throw Error('Transcript too large');
+           }
+           const source=await api.tabs.get(t.source);
+           if(source.url!==t.route||tickets.get(m.token)!==t)throw Error('Changed class');
+           const key='sic-library-v1:'+JSON.stringify([t.route,t.id]);
+           const old=(await api.storage.local.get(key))[key];
+           if(tickets.get(m.token)!==t)throw Error('Expired ticket');
+           const record={route:t.route,id:t.id,rows,segments,gaps,savedAt:now(),revision:nonce(),schema:1};
+           // Preserve other fields only for the same transcript; never reuse
+           // AI output after the source has changed.
+           if(old&&JSON.stringify(old.rows)===JSON.stringify(rows)){record.revision=old.revision||record.revision;record.notes=old.notes||[];record.questions=old.questions||[];}
+           await api.storage.local.set({[key]:record});
+           result={status:'stored',segments,gaps};
+         }catch{result={status:'error',reason:'storage'};}
+         outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});
+         tickets.delete(m.token);reply({ok:result.status==='stored'});
+       })();
+       return true;
+     }
      const result=m.requested===true&&segments?{status:'requested',segments,gaps}:{status:'error'};
      if((t.studyAI||t.studyLocal)&&result.status==='requested'&&typeof m.studyText==='string'&&m.studyText.length>=300&&m.studyText.length<=192000)result.studyText=m.studyText;
      outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});

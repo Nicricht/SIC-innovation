@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.24';
+  const VERSION='0.4.25';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -253,7 +253,7 @@ host.id='sic-extension-panel';
 host.style.cssText='position:fixed;z-index:2147483647;left:12px;bottom:75px;width:290px;max-width:95vw';
 document.documentElement.append(host);
 const root=host.attachShadow({mode:'closed'});
-root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Obtener transcripción TXT</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyQuiz" type="checkbox"> Autorizo capturar localmente preguntas de práctica o revisión ya accesibles, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
+root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Guardar en Chrome</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyQuiz" type="checkbox"> Autorizo capturar localmente preguntas de práctica o revisión ya accesibles, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0">Tema opcional para Groq <input id="studyTopic" maxlength="160" placeholder="Visión general" style="width:95%"></label><button id="library">Biblioteca local</button><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
 const $=id=>root.getElementById(id);
 function status(text,code='idle'){$('status').textContent=text;lastStatus=code;}
 
@@ -453,6 +453,7 @@ function controls(){
  $('go').disabled=studyLaunching||updateInstalled||checkingUpdate||!globalThis.SICStudyVideo;
  $('updateNow').disabled=studyLaunching||updateInstalled||checkingUpdate;
  $('version').disabled=updateInstalled;
+ $('library').disabled=studyLaunching||updateInstalled||checkingUpdate;
 }
 $('min').onclick=()=>{$('body').hidden=!$('body').hidden;$('min').textContent=$('body').hidden?'+':'−';};
 $('diag').onclick=()=>{
@@ -486,27 +487,30 @@ $('updateNow').onclick=async()=>{
  finally{checkingUpdate=false;controls();}
 };
 if(globalThis.SICStudyVideo){
+ const library=globalThis.SICStudyVideo.createLibrary(chrome.storage.local);
+ $('library').onclick=async()=>{
+   if(studyLaunching||updateInstalled||checkingUpdate)return;
+   studyLaunching=true;controls();
+   const panel=$('studyChoices');panel.replaceChildren();panel.hidden=false;
+   try{
+     const records=await library.list();
+     const info=document.createElement('p');info.textContent=records.length+' videos guardados en Chrome';panel.append(info);
+     for(const record of records){
+       const label=document.createElement('p');
+       label.textContent=(new URL(record.route).searchParams.get('claseId')||new URL(record.route).pathname)+' · '+record.id;
+       panel.append(label);globalThis.SICStudyVideo.showRecord(document,panel,record);
+     }
+   }catch(e){status('Biblioteca no disponible: '+e.message,'error');}
+   finally{studyLaunching=false;controls();}
+ };
  globalThis.SICStudyVideo.mount({
-   button:$('go'),panel:$('studyChoices'),
+   button:$('go'),panel:$('studyChoices'),library,query:()=>$('studyTopic').value,
    canLaunch:()=>!studyLaunching&&!updateInstalled&&!checkingUpdate,
    setBusy:value=>{studyLaunching=value;controls();},
    onStatus:status,
    allowQuiz:()=>$('studyQuiz').checked&&!updateInstalled,
    captureQuiz:readStudyQuiz,
-   onBundle:({questions,transcript,gaps,valid})=>{
-     if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
-     const questionText=questions.map(q=>q.n+'. '+q.pregunta+'\n'+q.opciones.map((o,i)=>(i+1)+'. '+o).join('\n')).join('\n\n');
-     const content='SIC · Captura local de material autorizado\nPreguntas verificadas: '+questions.length+'\n\n'+questionText+(transcript?'\n\nTRANSCRIPCIÓN (saltos largos: '+(gaps||0)+')\n'+transcript:'\n\nTranscripción no disponible en esta captura.');
-     const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));
-     const a=document.createElement('a');a.href=url;a.download='SIC-'+(transcript?'material':'preguntas')+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   },
-   allowAI:()=>$('studyAI').checked&&!updateInstalled,
-   onNotes:async(text,{valid,gaps})=>{
-     const notes=await globalThis.SICStudyVideo.generateNotes(text,{valid,progress:(i,total)=>status('Groq · fragmento '+i+'/'+total,'ai')});
-     if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
-     const file=URL.createObjectURL(new Blob(['Aviso: '+(gaps||0)+' saltos largos de subtítulos.\n\n'+notes],{type:'text/plain;charset=utf-8'}));
-     const a=document.createElement('a');a.href=file;a.download='SIC-apuntes-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(file),1000);
-   }
+   allowAI:()=>$('studyAI').checked&&!updateInstalled
  });
 }else status('No se cargó el módulo de estudio. Comprueba la actualización.','error');
 controls();

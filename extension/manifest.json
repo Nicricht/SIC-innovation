@@ -47,6 +47,26 @@
       ],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/embed/*",
+        "https://youtube.com/embed/*",
+        "https://m.youtube.com/embed/*",
+        "https://www.youtube-nocookie.com/embed/*",
+        "https://youtube-nocookie.com/embed/*",
+        "https://www.youtube.com/embed",
+        "https://youtube.com/embed",
+        "https://m.youtube.com/embed",
+        "https://www.youtube-nocookie.com/embed",
+        "https://youtube-nocookie.com/embed"
+      ],
+      "js": [
+        "player-identity-main.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
     }
   ],
   "action": {

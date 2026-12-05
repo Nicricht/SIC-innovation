@@ -7,3 +7,5 @@ La prueba de miniatura confirmó un candidato único, una entrada maxresdefault.
 La prueba de identidad detectó un iframe srcdoc accesible y un iframe interno inaccesible; no obtuvo identificadores del reproductor ni coincidencia con la miniatura. Se conserva el criterio de no aceptar un candidato histórico como identidad confirmada. Próximo diagnóstico: clasificar el origen del marco y comparar huellas locales de los enlaces públicos del reproductor en su propio contexto DevTools. No registrar las huellas ni los IDs en GitHub.
 
 Prueba real en contexto DevTools del iframe youtube-nocookie: un elemento video, cero enlaces de título y cero miniaturas del reproductor. Se añade diagnóstico de solo lectura de métodos expuestos por el elemento del reproductor, sin almacenar IDs. Pendiente validar disponibilidad y consistencia.
+
+Resultado real positivo: en contexto youtube-nocookie /embed/, el elemento reproductor existe y getVideoUrl/getVideoData devolvieron identificadores válidos coincidentes. Se implementa puente MAIN/aislado limitado a la identidad del video, sin guardar identificadores reales. La prueba en consola no certifica aún la extensión instalada.

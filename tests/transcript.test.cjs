@@ -28,6 +28,29 @@ const embedListeners=[];
  embedListeners[0]({type:'sic-embed-id'},{id:'test-extension'},r=>{embedReply=r;});assert.equal(embedReply.ids.join(','),'abcdefghijk');
  embedCtx.document.querySelectorAll=s=>s.includes('thumbnail')?[{getAttribute:()=>null,style:{backgroundImage:'url("https://evil.example/vi/abcdefghijk/hqdefault.jpg")'}}]:[];
  embedListeners[0]({type:'sic-embed-id'},{id:'test-extension'},r=>{embedReply=r;});assert.equal(embedReply.ids.length,0);
+// Model the real page world and isolated world sharing only DOM events.
+ const handlers=new Map();
+ const player={getVideoUrl:()=> 'https://www.youtube.com/watch?v=abcdefghijk',getVideoData:()=>({video_id:'abcdefghijk'})};
+ const documentBridge={
+   addEventListener:(name,fn)=>{if(!handlers.has(name))handlers.set(name,new Set());handlers.get(name).add(fn);},
+   removeEventListener:(name,fn)=>handlers.get(name)?.delete(fn),
+   dispatchEvent:event=>{for(const fn of handlers.get(event.type)||[])fn(event);},
+   querySelector:()=>player,querySelectorAll:()=>[]
+ };
+ const CustomEvent=class{constructor(type,init){this.type=type;this.detail=init.detail;}};
+ const embeddedURL=new URL('https://www.youtube-nocookie.com/embed/?autoplay=1');
+ vm.runInContext(fs.readFileSync('extension/player-identity-main.js','utf8'),vm.createContext({URL,location:embeddedURL,document:documentBridge,CustomEvent}));
+ const isolatedListeners=[];
+ const isolated=vm.createContext({URL,location:embeddedURL,document:documentBridge,CustomEvent,chrome:{runtime:{id:'test-extension',onMessage:{addListener:f=>isolatedListeners.push(f)}}}});
+ vm.runInContext(fs.readFileSync('extension/transcript-core.js','utf8'),isolated);
+ vm.runInContext(fs.readFileSync('extension/youtube.js','utf8'),isolated);
+ function methodResponse(){let r;isolatedListeners[0]({type:'sic-embed-id'},{id:'test-extension'},v=>{r=v;});return r.ids.join(',');}
+ assert.equal(methodResponse(),'abcdefghijk');
+ player.getVideoData=()=>({video_id:'zzzzzzzzzzz'});
+ assert.equal(methodResponse(),'abcdefghijk,zzzzzzzzzzz');
+ player.getVideoData=()=>({video_id:'short'});
+ assert.equal(methodResponse(),'');
+ assert.equal(handlers.get('sic-player-id-response-v2').size,0);
 const worker=fs.readFileSync('extension/worker.js','utf8');
 const manifest=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));
 assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
@@ -36,6 +59,7 @@ assert.ok(major>0 || minor>4 || (minor===4 && patch>=13), 'release must not regr
 assert.ok(manifest.content_scripts.some(x=>x.matches.includes('https://www.youtube.com/watch*')&&x.js.includes('study-export.js')));
 assert.ok(manifest.content_scripts.some(x=>x.all_frames&&x.matches.includes('https://www.youtube.com/embed/*')));
 assert.ok(manifest.permissions.includes('webNavigation'));
+assert.ok(manifest.content_scripts.some(x=>x.world==='MAIN'&&x.all_frames&&x.matches.includes('https://www.youtube-nocookie.com/embed/*')&&x.js.includes('player-identity-main.js')));
 assert.ok(manifest.content_scripts.some(x=>x.js.join(',')==='transcript-core.js,youtube.js'));
 (async()=>{
  const listeners=[],closed=[],created=[],sent=[],queried=[];

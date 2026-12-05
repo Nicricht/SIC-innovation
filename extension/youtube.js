@@ -18,9 +18,31 @@ function publicPlayerId(raw,base,poster=false){
    return /^[\w-]{11}$/.test(id||'')&&!['videoseries','live_stream'].includes(id)?id:null;
  }catch{return null;}
 }
+// DOM event is synchronous and scoped to this frame. Treat page-world data
+// as untrusted candidates, never instructions or authorization.
+function playerMethodIds(){
+ if(typeof document.addEventListener!=='function'||typeof CustomEvent!=='function')return [];
+ const nonce='sic-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+ const ids=new Set();
+ const receive=e=>{
+   try{
+     if(typeof e.detail!=='string'||e.detail.length>300)return;
+     const data=JSON.parse(e.detail);
+     if(data.nonce!==nonce||!Array.isArray(data.ids)||data.ids.length>2)return;
+     if(data.ids.some(id=>typeof id!=='string'||!/^[\w-]{11}$/.test(id)||['videoseries','live_stream'].includes(id)))return;
+     for(const id of data.ids)ids.add(id);
+   }catch{}
+ };
+ document.addEventListener('sic-player-id-response-v2',receive);
+ try{document.dispatchEvent(new CustomEvent('sic-player-id-request-v2',{detail:nonce}));}catch{}
+ finally{document.removeEventListener('sic-player-id-response-v2',receive);}
+ return [...ids];
+}
 function embeddedIds(){
  const u=new URL(location.href);
  if(!/^\/embed(?:\/(?:videoseries|live_stream))?\/?$/.test(u.pathname))return [];
+ const methodIds=playerMethodIds();
+ if(methodIds.length)return methodIds;
  const ids=new Set();
  for(const a of document.querySelectorAll('a.ytp-title-link[href],.ytp-title a[href],a.ytp-youtube-button[href],#movie_player a[href*="/watch?"],#movie_player a[href*="youtu.be/"]')){
    const id=publicPlayerId(a.href||a.getAttribute?.('href'),u.href);

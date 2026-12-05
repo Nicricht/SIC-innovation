@@ -138,7 +138,7 @@ function createLiveUpdater(api, hasJobs){
      ]);
    }catch{return null;}finally{clearTimeout(timer);}
  }
- async function tick(manual=false){
+ async function tick(manual=false,onBlock=()=>{}){
    if(applying||hasJobs()||exportBusy())return 'busy';
    applying=true;
    try{
@@ -153,19 +153,28 @@ function createLiveUpdater(api, hasJobs){
        // Even an unchanged result may mean the browser is behind disk.
      }
      const tabs=await api.tabs.query({url:origin+'*'});
-     // All open course contexts must explicitly report idle. Old/unreachable
-     // contexts fail closed. Never reload the actual course page.
-     for(const tab of tabs){
-       if(!Number.isInteger(tab.id))return 'course-unreachable';
-       const state=await requestTab(tab.id,{type:'sic-update-idle'});
-       if(state?.version!==version||state?.idle!==true)return state?.version===version?'course-busy':'course-unreachable';
+     // Chrome-discarded tabs have no running document. Verify the discard
+     // state again before applying; loaded but unresponsive tabs fail closed.
+     const live=tabs.filter(t=>t.discarded!==true);
+     const states=await Promise.all(live.map(async tab=>{
+       if(!Number.isInteger(tab.id))return {tab,state:null};
+       let state=await requestTab(tab.id,{type:'sic-update-idle'});
+       // Retry a missing response once, not a known busy or stale panel.
+       if(!state)state=await requestTab(tab.id,{type:'sic-update-idle'});
+       return {tab,state};
+     }));
+     const blocked=states.filter(({state})=>state?.version!==version||state?.idle!==true);
+     if(blocked.length){
+       const reasons=blocked.map(({tab,state})=>({id:tab.id,reason:!state?'no-response':state.version!==version?'stale':state.reason||'busy'})).filter(x=>Number.isInteger(x.id));
+       onBlock(reasons);
+       return blocked.some(({state})=>state?.version!==version)?'course-unreachable':'course-busy';
      }
      const latest=await api.tabs.query({url:origin+'*'});
-     if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url)))return 'course-changed';
+     if(latest.length!==tabs.length||latest.some(t=>!tabs.some(old=>old.id===t.id&&old.url===t.url&&(old.discarded===true)===(t.discarded===true))))return 'course-changed';
      if(hasJobs()||exportBusy())return 'busy';
      const response=await api.runtime.sendNativeMessage(HOST,{op:'apply',version});
      if(response?.ok===true&&newer(response.version,version)){
-       await Promise.all(tabs.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
+       await Promise.all(live.map(tab=>requestTab(tab.id,{type:'sic-update-installed',version:response.version})));
        api.runtime.reload();
        return 'reloading';
      }
@@ -179,7 +188,22 @@ function createLiveUpdater(api, hasJobs){
    if(sender.id!==api.runtime.id||sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
    if(message?.type==='sic-operation-start'){reply({ok:!applying});return;}
    if(message?.type==='sic-update-now'){
-     void tick(true).then(status=>reply({status}),()=>reply({status:'deferred'}));
+     let blockers=[];
+     void tick(true,items=>{blockers=items;}).then(status=>reply({status,blockers}),()=>reply({status:'deferred'}));
+     return true;
+   }
+   if(message?.type==='sic-update-focus'&&Number.isInteger(message.tabId)){
+     // Explicit click only. Revalidate that the target is still a course tab.
+     void (async()=>{
+       try{
+         const tabs=await api.tabs.query({url:origin+'*'});
+         const target=tabs.find(t=>t.id===message.tabId&&t.url?.startsWith(origin));
+         if(!target){reply({ok:false});return;}
+         await api.tabs.update(target.id,{active:true});
+         if(Number.isInteger(target.windowId)&&api.windows?.update)await api.windows.update(target.windowId,{focused:true});
+         reply({ok:true});
+       }catch{reply({ok:false});}
+     })();
      return true;
    }
  }

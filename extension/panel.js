@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.28';
+  const VERSION='0.4.29';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -467,7 +467,8 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
  if(m?.type==='sic-update-idle'){
    // Preserve unresolved legacy checkpoints; never resume the old assessment flow.
    let prior=null;try{const key=new URLSearchParams(location.search).get('claseId');prior=R.checkpoint(sessionStorage.getItem('sic-recovery-v04:'+location.pathname+':'+key),key);}catch{}
-   reply({version:R.VERSION,idle:!studyLaunching&&!updateInstalled&&!prior?.uncertain&&!prior?.active});
+   const reason=studyLaunching?'working':updateInstalled?'stale':prior?.uncertain||prior?.active?'legacy-checkpoint':null;
+   reply({version:R.VERSION,idle:!reason,reason});
  }
  if(m?.type==='sic-update-installed'&&R.compareVersion(m.version,R.VERSION)===1){
    updateInstalled=true;controls();status('SIC '+m.version+' instalada. Refresca esta página cuando quieras utilizarla.','updated');reply({ok:true});
@@ -483,7 +484,20 @@ $('updateNow').onclick=async()=>{
  checkingUpdate=true;controls();status('Buscando y descargando actualización verificada…','updating');
  try{const r=await chrome.runtime.sendMessage({type:'sic-update-now'});
  const messages={busy:'Hay una operación activa. Actualización aplazada.','course-busy':'Otra pestaña está ocupada.','course-unreachable':'Una pestaña no confirmó su estado.','course-changed':'Cambió una pestaña.','unchanged':'No hay una versión nueva aprobada.','download-busy':'Windows está comprobando o descargando un paquete. Se aplicará cuando esté listo.','host-outdated':'El actualizador de Windows aún requiere la migración para buscar al pulsar el botón.','deferred':'Actualización aplazada.','reloading':'Actualización instalada. Refresca esta página.'};
- if(!updateInstalled)status(messages[r?.status]||'Comprueba la versión local.','update');
+ if(!updateInstalled){
+   status(messages[r?.status]||'Comprueba la versión local.','update');
+   if(Array.isArray(r?.blockers)&&r.blockers.length){
+     const panel=$('studyChoices');panel.replaceChildren();panel.hidden=false;
+     const reasons={'no-response':'Panel sin respuesta: refresca solo esa pestaña (F5).','stale':'Panel anterior: refresca solo esa pestaña (F5).','working':'SIC está trabajando. No refresques ni cierres esa pestaña.','legacy-checkpoint':'Existe un registro anterior pendiente. No se descarta automáticamente.','busy':'Pestaña ocupada. No interrumpas el trabajo.'};
+     for(const [i,b] of r.blockers.entries()){
+       if(!Number.isInteger(b.id))continue;
+       const msg=document.createElement('p');msg.textContent='Pestaña '+(i+1)+': '+(reasons[b.reason]||reasons.busy);
+       const focus=document.createElement('button');focus.textContent='Mostrar pestaña '+(i+1);
+       focus.onclick=async()=>{try{const result=await chrome.runtime.sendMessage({type:'sic-update-focus',tabId:b.id});if(!result?.ok)status('La pestaña cambió o ya no está abierta. Vuelve a comprobar.','update');}catch{status('No se pudo localizar la pestaña.','update');}};
+       panel.append(msg,focus);
+     }
+   }
+ }
  }catch{if(!updateInstalled)status('Comprueba si Chrome instaló la actualización.','update');}
  finally{checkingUpdate=false;controls();}
 };

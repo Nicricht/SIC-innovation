@@ -5,3 +5,5 @@ La prueba de consola en Innovacien, contexto superior, detectó un shadow root a
 La prueba de miniatura confirmó un candidato único, una entrada maxresdefault.jpg y un marco hijo. Falta corroborar la identidad mediante el reproductor actual o una miniatura visible vinculada. Se añade inspección de documentos hijos accesibles por el navegador, sin cruzar restricciones de origen ni recopilar IDs.
 
 La prueba de identidad detectó un iframe srcdoc accesible y un iframe interno inaccesible; no obtuvo identificadores del reproductor ni coincidencia con la miniatura. Se conserva el criterio de no aceptar un candidato histórico como identidad confirmada. Próximo diagnóstico: clasificar el origen del marco y comparar huellas locales de los enlaces públicos del reproductor en su propio contexto DevTools. No registrar las huellas ni los IDs en GitHub.
+
+Prueba real en contexto DevTools del iframe youtube-nocookie: un elemento video, cero enlaces de título y cero miniaturas del reproductor. Se añade diagnóstico de solo lectura de métodos expuestos por el elemento del reproductor, sin almacenar IDs. Pendiente validar disponibilidad y consistencia.

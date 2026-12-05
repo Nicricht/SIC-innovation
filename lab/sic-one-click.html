@@ -33,20 +33,60 @@
       const access=lab.querySelector('button');
       access.onclick=()=>{access.textContent='Comenzar';access.onclick=()=>{
         lab.replaceChildren();
-        fixture.forEach((q,i)=>{const section=document.createElement('section');const h=document.createElement('h3');h.textContent=q.question;section.append(h);
-          q.options.forEach(text=>{const label=document.createElement('label');const input=document.createElement('input');input.type='radio';input.name='fixture-'+i;label.append(input,text);section.append(label);});lab.append(section);});
       };};
+      let cursor=0, capture=[], selected=[], simulatedReceipt=null;
+      function showQuestion(index,phase){
+        check(index>=0&&index<fixture.length,'Índice fuera de rango');
+        lab.replaceChildren();
+        const q=fixture[index], section=document.createElement('section'), h=document.createElement('h3');
+        section.dataset.index=String(index);h.textContent=q.question;section.append(h);
+        q.options.forEach(text=>{
+          const label=document.createElement('label'), input=document.createElement('input');
+          input.type='radio';input.name='fixture-'+index;label.append(input,text);section.append(label);
+        });
+        const next=document.createElement('button');
+        next.textContent=index===fixture.length-1?'Finalizar fase':'Siguiente';
+        next.addEventListener('click',()=>{
+          if(cursor!==index)return;
+          cursor++;
+          if(cursor<fixture.length)showQuestion(cursor,phase);
+          else lab.replaceChildren();
+        },{once:true});
+        lab.append(section,next);
+      }
       access.click();check(access.textContent==='Comenzar','Apertura incorrecta');record('Apertura simulada');
-      access.click();const sections=[...lab.querySelectorAll('section')];check(sections.length===3,'Captura incompleta');
-      const questions=sections.map(s=>({question:s.querySelector('h3').textContent,options:[...s.querySelectorAll('label')].map(l=>l.textContent)}));
-      check(questions.every((q,i)=>q.question===fixture[i].question&&q.options.join('|')===fixture[i].options.join('|')),'Datos incorrectos');record('3 preguntas y 9 alternativas capturadas');
+      access.click();showQuestion(0,'capture');
+      for(let i=0;i<fixture.length;i++){
+        const section=lab.querySelector('section');
+        check(lab.querySelectorAll('section').length===1&&Number(section.dataset.index)===i,'Pantalla inesperada');
+        capture.push({question:section.querySelector('h3').textContent,options:[...section.querySelectorAll('label')].map(l=>l.textContent)});
+        lab.querySelector('button').click();
+      }
+      check(cursor===fixture.length&&capture.every((q,i)=>q.question===fixture[i].question&&q.options.join('|')===fixture[i].options.join('|')),'Captura incorrecta');
+      record('3 pantallas recorridas y 9 alternativas capturadas');
       runs++;await new Promise(resolve=>setTimeout(resolve,100));
-      const simulated=JSON.parse(JSON.stringify(expected));check(simulated.every((v,i)=>v===expected[i]),'Respuesta inválida');record('Proveedor simulado: 2 respuestas y una abstención');
-      simulated.forEach((v,i)=>{if(v!==null)sections[i].querySelectorAll('input')[v-1].click();});
-      const selected=sections.map(s=>{const i=[...s.querySelectorAll('input')].findIndex(e=>e.checked);return i<0?null:i+1;});
-      check(selected.every((v,i)=>v===expected[i]),'Selección inválida');record('Selección y abstención verificadas');
-      submissions++;record('Envío simulado único; sin conexión externa');
-      completed=Object.freeze({aprobado:true,entorno:'laboratorio-aislado',proveedor:'simulado',preguntas:3,alternativas:9,respuestas:Object.freeze(selected),consultasGroq:0,ejecuciones:runs,enviosSimulados:submissions,reutilizado:false,tiempoMs:Math.round(performance.now()-start)});
+      // Fixed synthetic provider. No real inputs, DOM adapter or network.
+      const simulated=[2,1,null];check(simulated.length===fixture.length&&simulated.every((v,i)=>v===null||(Number.isInteger(v)&&v>=1&&v<=capture[i].options.length)),'Respuesta inválida');
+      record('Proveedor simulado: 2 respuestas y una abstención');
+      cursor=0;showQuestion(0,'selection');
+      for(let i=0;i<fixture.length;i++){
+        const section=lab.querySelector('section'), options=[...section.querySelectorAll('input')];
+        check(Number(section.dataset.index)===i,'Pantalla de selección inesperada');
+        if(simulated[i]!==null)options[simulated[i]-1].click();
+        const n=options.findIndex(e=>e.checked);selected.push(n<0?null:n+1);
+        lab.querySelector('button').click();
+      }
+      check(cursor===fixture.length&&selected.every((v,i)=>v===expected[i]),'Selección inválida');
+      record('Selección secuencial y abstención verificadas');
+      const submit=document.createElement('button');submit.textContent='Enviar simulación';
+      submit.addEventListener('click',()=>{
+        submissions++;submit.disabled=true;
+        simulatedReceipt=Object.freeze({fixture:'synthetic-zeta-v1',score:selected.filter((v,i)=>v===expected[i]).length,total:fixture.length});
+      },{once:true});
+      lab.append(submit);submit.click();submit.click();
+      check(submissions===1&&simulatedReceipt?.score===fixture.length,'Resultado simulado inválido');
+      record('Envío simulado único y resultado verificado');
+      completed=Object.freeze({aprobado:true,entorno:'laboratorio-aislado',proveedor:'simulado',preguntas:3,alternativas:9,pantallasCapturadas:capture.length,pantallasSeleccionadas:selected.length,resultadoSimulado:simulatedReceipt,respuestas:Object.freeze(selected),consultasGroq:0,ejecuciones:runs,enviosSimulados:submissions,reutilizado:false,tiempoMs:Math.round(performance.now()-start)});
       render(completed);return completed;
     })();
     active=task;

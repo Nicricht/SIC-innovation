@@ -7,12 +7,13 @@ const ctx=vm.createContext({URL,setTimeout,clearTimeout});
 vm.runInContext(source.slice(start,end),ctx);
 (async()=>{
  let tabs=[],jobs=false,calls=0,reloads=0,reply={ok:true,version:'0.4.16'},release;
- let state={version:'0.4.15',idle:true},notified=[],unreachable=false,change=false,checks=0,checkReply={ok:true,status:'staged'};
- const api={tabs:{query:async()=>tabs,sendMessage:async(id,m,opts)=>{
+ let state={version:'0.4.15',idle:true},notified=[],unreachable=false,change=false,checks=0,checkReply={ok:true,status:'staged'},focuses=[],wake=false;
+ const api={tabs:{query:async()=>tabs,update:async(id,options)=>{focuses.push([id,options.active]);},sendMessage:async(id,m,opts)=>{
    assert.equal(opts.frameId,0);
    if(m.type==='sic-update-installed'){notified.push([id,m.version]);return {ok:true};}
    if(unreachable)throw Error('no receiver');
    if(change)tabs=[...tabs,{id:99,url:'https://innovacien.com/cursos/new'}];
+   if(wake)tabs=tabs.map(t=>({...t,discarded:false}));
    return state;
  }},runtime:{id:'id',getManifest:()=>({version:'0.4.15'}),sendNativeMessage:async(host,req)=>{
    assert.equal(host,'com.nicricht.sic_updater');assert.equal(req.version,'0.4.15');
@@ -24,7 +25,12 @@ vm.runInContext(source.slice(start,end),ctx);
  const sender={id:'id',frameId:0,tab:{id:1,url:'https://innovacien.com/cursos/test'}};
  tabs=[sender.tab];state.idle=false;assert.equal(await u.tick(),'course-busy');assert.equal(calls,0);
  state.idle=true;state.version='0.4.14';assert.equal(await u.tick(),'course-unreachable');assert.equal(calls,0);
- state.version='0.4.15';unreachable=true;assert.equal(await u.tick(),'course-unreachable');assert.equal(calls,0);unreachable=false;
+ state.version='0.4.15';unreachable=true;let blockers;
+ assert.equal(await u.tick(false,b=>{blockers=b;}),'course-unreachable');assert.equal(calls,0);assert.equal(blockers[0].reason,'no-response');assert.equal(blockers[0].id,1);unreachable=false;
+ state.idle=false;state.reason='legacy-checkpoint';assert.equal(await u.tick(false,b=>{blockers=b;}),'course-busy');assert.equal(blockers[0].reason,'legacy-checkpoint');state.idle=true;delete state.reason;
+ const focused=await new Promise(resolve=>u.allowOperation({type:'sic-update-focus',tabId:1},sender,resolve));assert.equal(focused.ok,true);assert.deepEqual(focuses,[[1,true]]);
+ const wrong=await new Promise(resolve=>u.allowOperation({type:'sic-update-focus',tabId:123},sender,resolve));assert.equal(wrong.ok,false);
+ tabs=[sender.tab,{id:7,url:'https://innovacien.com/cursos/other',discarded:true}];wake=true;assert.equal(await u.tick(),'course-changed');assert.equal(calls,0);wake=false;tabs=[sender.tab];
  change=true;assert.equal(await u.tick(),'course-changed');assert.equal(calls,0);change=false;tabs=[sender.tab];
  jobs=true;assert.equal(await u.tick(),'busy');assert.equal(calls,0);jobs=false;
  const yt={id:'id',frameId:0,url:'https://www.youtube.com/watch?v=abcdefghijk',tab:{id:2}};
@@ -33,7 +39,7 @@ vm.runInContext(source.slice(start,end),ctx);
  assert.equal(await u.tick(),'busy');assert.equal(calls,0);
  u.guardStudyExport({type:'sic-study-export-end'},yt,()=>{});
  u.allowOperation({type:'sic-operation-start'},sender,r=>{allowed=r.ok;});assert.equal(allowed,true);
- reply={ok:true,version:'0.4.15'};assert.equal(await u.tick(),'unchanged');assert.equal(reloads,0);
+ reply={ok:true,version:'0.4.15'};tabs=[{id:7,url:'https://innovacien.com/cursos/discarded',discarded:true}];unreachable=true;assert.equal(await u.tick(),'unchanged');assert.equal(reloads,0);unreachable=false;tabs=[sender.tab];
  reply={ok:false,version:'0.4.16'};assert.equal(await u.tick(),'unchanged');assert.equal(reloads,0);
  let invalid=false;u.allowOperation({type:'sic-update-now'},{...sender,id:'other'},()=>{invalid=true;});assert.equal(invalid,false);
  reply={ok:true,version:'0.4.15'};

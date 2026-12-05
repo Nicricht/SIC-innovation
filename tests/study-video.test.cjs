@@ -29,7 +29,7 @@ assert.match(source,/SICStudyVideo\.mount\(/);
 assert.match(source,/Guardar en Chrome/);
 assert.ok(manifest.permissions.includes('storage'));
 assert.doesNotMatch(source,/onclick=testTranscript/);
-assert.match(source,/idle:!studyLaunching/);
+assert.match(source,/const reason=studyLaunching\?'working'/);assert.match(source,/idle:!reason/);
 assert.match(source,/button:\$\('go'\)/);
 assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
 (async()=>{

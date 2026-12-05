@@ -60,6 +60,16 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  assert.equal((await pc({...claim,protocol:2},storeYt)).ok,true);
  assert.equal((await pc({...claim,type:'sic-study-done',reason:'capture'},storeYt)).ok,true);
  assert.equal((await pc({type:'sic-study-status',token},course)).reason,'capture');
+ // An ordinary YouTube watch page must not create a SIC button or request capture.
+ const exportSource=fs.readFileSync('extension/study-export.js','utf8');
+ let ordinaryMessages=0,createdElements=0;
+ const win={};win.top=win;
+ const ordinaryLocation=new URL('https://www.youtube.com/watch?v='+id);
+ vm.runInContext(exportSource,vm.createContext({URL,window:win,location:ordinaryLocation,
+   document:{createElement:()=>{createdElements++;throw Error('unexpected element');},addEventListener:()=>{}},
+   chrome:{runtime:{sendMessage:async()=>{ordinaryMessages++;return {ok:true};}}}}));
+ assert.equal(createdElements,0);assert.equal(ordinaryMessages,0);
+ // A ticketed store must not fall back to downloads and must send complete rows.
  const watch='https://www.youtube.com/watch?v='+id;
  assert.equal(videoState(watch,null,id),'loading');
  assert.equal(videoState(watch,'',id),'loading');
@@ -75,6 +85,26 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  let loading=3;
  const result=await gatherStudy(doc,{valid:async()=>loading-->0?'loading':'ready',wait:async()=>{},scrollBox:()=>null,duration:()=>120});
  assert.equal(clicks,2);assert.equal(result.rows.length,7);assert.equal(coverage(result.rows,120),true);assert.equal(coverage(result.rows,300),false);
+ let finishStore;
+ const storeFinished=new Promise(resolve=>{finishStore=resolve;});
+ const calls=[];
+ const storeDoc={
+   querySelectorAll:s=>s.startsWith('button')?[]:rows,
+   querySelector:s=>s.includes('ytd-watch-flexy')?{getAttribute:()=>id}:s.startsWith('video')?{duration:120}:rows[0],
+   createElement:()=>{throw Error('unexpected download or overlay');},addEventListener:()=>{}
+ };
+ vm.runInContext(exportSource,vm.createContext({URL,window:win,location:new URL(storeYt.url),document:storeDoc,
+   setTimeout:fn=>{queueMicrotask(fn);},getComputedStyle:()=>({overflowY:'visible'}),
+   chrome:{runtime:{sendMessage:async m=>{
+     calls.push(m);
+     if(m.type==='sic-study-claim')return {ok:true,persist:true};
+     if(m.type==='sic-study-done'){assert.equal(m.saved,true);assert.equal(m.rows.length,7);return {ok:true};}
+     if(m.type==='sic-study-export-end')finishStore();
+     return {ok:true};
+   }}}}));
+ await storeFinished;
+ assert.equal(calls.filter(m=>m.type==='sic-study-done').length,1);
+ assert.equal(calls.find(m=>m.type==='sic-study-claim').protocol,2);
  const box={scrollTop:800,clientHeight:100,scrollHeight:5000};
  const fastWaits=[];
  const full=await gatherStudy(doc,{valid:async()=> 'ready',wait:async ms=>fastWaits.push(ms),scrollBox:()=>box,duration:()=>120});

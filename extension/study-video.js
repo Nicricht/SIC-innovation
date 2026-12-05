@@ -262,7 +262,7 @@
     launching=true;setBusy(true);
     panel.replaceChildren();panel.hidden=false;
     const msg=doc.createElement('p');
-    msg.textContent='Abriendo YouTube para obtener y guardar el TXT automáticamente…';
+    msg.textContent='Identificando el video y recuperando la transcripción…';
     onStatus('Identificando y abriendo el video…','opening');
     panel.append(msg);
     if(library){try{await launchPersistent(item,expectedRoute,msg);}finally{launching=false;setBusy(false);}return;}

@@ -120,16 +120,14 @@ async function gatherStudy(doc,env){
 }
 if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState,coverageDetails,readDuration,studyTicket};
 else if(location.hostname==='www.youtube.com'&&window===window.top){
-  const button=document.createElement('button');
-  button.textContent='SIC · Obtener transcripción TXT';
-  button.style.cssText='position:fixed;bottom:18px;left:18px;z-index:2147483647;background:#26364c;color:white;border:1px solid #91abc8;border-radius:8px;padding:10px 14px;font:14px system-ui;cursor:pointer';
+  // Silent on ordinary YouTube pages. Only a course-issued ticket starts capture.
   let running=false,autoStarted=false;
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const identity=id=>location.pathname==='/watch'&&new URL(location.href).searchParams.get('v')===id;
-  async function exportNow(id,token=null,storeOnly=false){
-    if(running||!/^[-\w]{11}$/.test(id||''))return;
-    running=true;button.disabled=true;button.textContent='SIC · Buscando transcripción…';
-    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null,persist=false,stored=false,reason='capture';
+  async function exportNow(id,token,storeOnly=false){
+    if(running||!token||!/^[-\w]{11}$/.test(id||''))return;
+    running=true;
+    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null,persist=false,reason='capture';
     try{
       if(token){
         reason='ticket';
@@ -168,26 +166,22 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
         reason='storage';
         const saved=await chrome.runtime.sendMessage({type:'sic-study-done',id,token,saved:true,rows:result.rows,segments:result.rows.length,gaps:result.details.longGaps});
         if(!saved?.ok)throw Error('No se pudo guardar en Chrome. Comprueba el espacio o la clase.');
-        stored=true;claimed=false;
-        button.textContent='SIC · Guardado en Chrome ('+result.rows.length+' segmentos)';
-        button.title='Sin descarga automática. Pulsa el botón si deseas exportar un TXT.';
+        claimed=false;
         return;
       }
       const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
       const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+(result.details.longGaps?'-con-saltos':'')+'.txt';a.click();requested=true;segments=result.rows.length;gaps=result.details.longGaps;if(studyAI&&result.text.length<=192000)studyText=result.text;setTimeout(()=>URL.revokeObjectURL(url),1000);
-      button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos'+(result.details.longGaps?', '+result.details.longGaps+' saltos largos':'')+')';
-      button.title=result.details.longGaps?'Se guardó el texto disponible; mayor salto entre subtítulos: '+result.details.maxGap+' s. No se garantiza que exista texto para esos intervalos.':'Se guardó el texto disponible; no se garantiza una cobertura perfecta.';
-    }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;button.textContent='SIC · '+e.message;}
+    }catch{
+      // The course panel receives the failure category via sic-study-done.
+    }
     finally{
       if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}
       if(claimed)try{await chrome.runtime.sendMessage({type:'sic-study-done',id,token,requested,segments,gaps,reason,...(studyText?{studyText}:{})});}catch{}
-      running=false;button.disabled=false;
+      running=false;
     }
   }
-  button.addEventListener('click',()=>{void exportNow(new URL(location.href).searchParams.get('v'));});
   const sync=()=>{
-    if(location.pathname!=='/watch'){button.remove();return;}
-    if(!button.isConnected)document.body.append(button);
+    if(location.pathname!=='/watch')return;
     const u=new URL(location.href),ticket=studyTicket(u.hash);
     if(ticket&&!autoStarted){autoStarted=true;void exportNow(u.searchParams.get('v'),ticket.token,ticket.persist);}
   };

@@ -313,6 +313,9 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
            // AI output after the source has changed.
            if(old&&JSON.stringify(old.rows)===JSON.stringify(rows)){record.revision=old.revision||record.revision;record.notes=old.notes||[];record.questions=old.questions||[];}
            await api.storage.local.set({[key]:record});
+           const confirmed=(await api.storage.local.get(key))[key];
+           if(confirmed?.revision!==record.revision||confirmed.segments!==segments||confirmed.gaps!==gaps||
+              JSON.stringify(confirmed.rows)!==JSON.stringify(rows))throw Error('Storage verification failed');
            result={status:'stored',segments,gaps};
          }catch{if(!result.reason)result={status:'error',reason:'storage'};}
          outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});

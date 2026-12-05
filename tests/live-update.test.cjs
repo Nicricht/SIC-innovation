@@ -7,7 +7,7 @@ const ctx=vm.createContext({URL,setTimeout,clearTimeout});
 vm.runInContext(source.slice(start,end),ctx);
 (async()=>{
  let tabs=[],jobs=false,calls=0,reloads=0,reply={ok:true,version:'0.4.16'},release;
- let state={version:'0.4.15',idle:true},notified=[],unreachable=false,change=false;
+ let state={version:'0.4.15',idle:true},notified=[],unreachable=false,change=false,checks=0,checkReply={ok:true,status:'staged'};
  const api={tabs:{query:async()=>tabs,sendMessage:async(id,m,opts)=>{
    assert.equal(opts.frameId,0);
    if(m.type==='sic-update-installed'){notified.push([id,m.version]);return {ok:true};}
@@ -15,7 +15,9 @@ vm.runInContext(source.slice(start,end),ctx);
    if(change)tabs=[...tabs,{id:99,url:'https://innovacien.com/cursos/new'}];
    return state;
  }},runtime:{id:'id',getManifest:()=>({version:'0.4.15'}),sendNativeMessage:async(host,req)=>{
-   calls++;assert.equal(host,'com.nicricht.sic_updater');assert.equal(req.op,'apply');assert.equal(req.version,'0.4.15');
+   assert.equal(host,'com.nicricht.sic_updater');assert.equal(req.version,'0.4.15');
+   if(req.op==='check'){checks++;return checkReply;}
+   calls++;assert.equal(req.op,'apply');
    return release?await new Promise(r=>{release=r;}):reply;
  },reload:()=>{reloads++;}}};
  const u=ctx.createLiveUpdater(api,()=>jobs);
@@ -36,6 +38,11 @@ vm.runInContext(source.slice(start,end),ctx);
  let invalid=false;u.allowOperation({type:'sic-update-now'},{...sender,id:'other'},()=>{invalid=true;});assert.equal(invalid,false);
  reply={ok:true,version:'0.4.15'};
  assert.equal(await new Promise(resolve=>{assert.equal(u.allowOperation({type:'sic-update-now'},sender,r=>resolve(r.status)),true);}), 'unchanged');
+ assert.equal(checks,1);
+ state.idle=false;assert.equal(await u.tick(true),'course-busy');assert.equal(checks,2);state.idle=true;
+ checkReply={ok:false,error:'INVALID_REQUEST'};assert.equal(await u.tick(true),'host-outdated');
+ checkReply={ok:true,status:'busy'};const previous=calls;assert.equal(await u.tick(true),'download-busy');assert.equal(calls,previous);
+ checkReply={ok:true,status:'staged'};
  reply={ok:true,version:'0.4.16'};release=true;const running=u.tick();
  for(let i=0;i<30&&typeof release!=='function';i++)await Promise.resolve();
  assert.equal(typeof release,'function');

@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.27 (candidato): detección y diagnóstico del reproductor
+## 0.4.28 (candidato): actualización bajo demanda
+Actualizar ahora pide al host Windows una búsqueda y preparación inmediata (op check) antes de aplicar (op apply). La preparación no modifica el paquete instalado. Se conserva bloqueo de trabajos, confirmación de pestañas, CI push exacto, hashes y recuperación. La tarea del nuevo host consulta cada minuto un manifest público barato para omitir versiones sin cambios; una versión nueva se verifica por la API existente. El host antiguo admite solamente apply y sigue funcionando con paquetes preparados; el panel avisa si necesita migración. El script Windows instalado no se reemplaza automáticamente desde los archivos de la extensión: requiere migración única del host con el script aprobado, sin reinstalar la extensión. No se modifica la política de ejecución. Pruebas de protocolo y coordinación sin descarga real; pendiente comprobar el equipo Windows.
+
+## 0.4.27 (histórico): detección y diagnóstico del reproductor
 La captura de pantalla de clase 11 confirma que 0.4.26 no detectó un video visible. Se amplían variantes de embeds sin barra final y dinámicos, enlaces de título móviles/cortos y miniatura visible como respaldo. Se valida el documento emisor y el marco actual incluso durante navegación SPA. Búsqueda hasta 20 muestras, exige tres confirmaciones y muestra códigos de diagnóstico; enlace explícito opcional si la detección sigue fallando. No se adivina el video ni se cambia el flujo de evaluaciones. Las pruebas sintéticas cubren variantes y carga tardía; la causa exacta y reparación de clase 11 siguen pendientes de verificación real.
 
 ## 0.4.26 (histórico): presupuesto local Groq

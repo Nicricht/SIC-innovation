@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.27';
+  const VERSION='0.4.28';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -480,9 +480,9 @@ $('version').onclick=async()=>{
 };
 $('updateNow').onclick=async()=>{
  if(studyLaunching||updateInstalled||checkingUpdate)return;
- checkingUpdate=true;controls();status('Comprobando paquete verificado…','updating');
+ checkingUpdate=true;controls();status('Buscando y descargando actualización verificada…','updating');
  try{const r=await chrome.runtime.sendMessage({type:'sic-update-now'});
- const messages={busy:'Hay una operación activa. Actualización aplazada.','course-busy':'Otra pestaña está ocupada.','course-unreachable':'Una pestaña no confirmó su estado.','course-changed':'Cambió una pestaña.','unchanged':'No hay un paquete nuevo preparado.','deferred':'Actualización aplazada.','reloading':'Actualización instalada. Refresca esta página.'};
+ const messages={busy:'Hay una operación activa. Actualización aplazada.','course-busy':'Otra pestaña está ocupada.','course-unreachable':'Una pestaña no confirmó su estado.','course-changed':'Cambió una pestaña.','unchanged':'No hay una versión nueva aprobada.','download-busy':'Windows está comprobando o descargando un paquete. Se aplicará cuando esté listo.','host-outdated':'El actualizador de Windows aún requiere la migración para buscar al pulsar el botón.','deferred':'Actualización aplazada.','reloading':'Actualización instalada. Refresca esta página.'};
  if(!updateInstalled)status(messages[r?.status]||'Comprueba la versión local.','update');
  }catch{if(!updateInstalled)status('Comprueba si Chrome instaló la actualización.','update');}
  finally{checkingUpdate=false;controls();}

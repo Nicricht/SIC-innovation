@@ -138,12 +138,21 @@ function createLiveUpdater(api, hasJobs){
      ]);
    }catch{return null;}finally{clearTimeout(timer);}
  }
- async function tick(){
+ async function tick(manual=false){
    if(applying||hasJobs()||exportBusy())return 'busy';
    applying=true;
    try{
-     const tabs=await api.tabs.query({url:origin+'*'});
      const version=api.runtime.getManifest().version;
+     let oldHost=false;
+     if(manual){
+       const check=await api.runtime.sendNativeMessage(HOST,{op:'check',version});
+       oldHost=check?.error==='INVALID_REQUEST';
+       if(!oldHost&&check?.ok!==true)return 'deferred';
+       if(!oldHost&&check.status==='busy')return 'download-busy';
+       if(!oldHost&&check.status==='deferred')return 'deferred';
+       // Even an unchanged result may mean the browser is behind disk.
+     }
+     const tabs=await api.tabs.query({url:origin+'*'});
      // All open course contexts must explicitly report idle. Old/unreachable
      // contexts fail closed. Never reload the actual course page.
      for(const tab of tabs){
@@ -160,6 +169,8 @@ function createLiveUpdater(api, hasJobs){
        api.runtime.reload();
        return 'reloading';
      }
+     if(response?.error==='BUSY')return 'download-busy';
+     if(manual&&oldHost)return 'host-outdated';
      return 'unchanged';
    }catch{return 'deferred';}
    finally{applying=false;}
@@ -168,7 +179,7 @@ function createLiveUpdater(api, hasJobs){
    if(sender.id!==api.runtime.id||sender.frameId!==0||!sender.tab?.url?.startsWith(origin))return;
    if(message?.type==='sic-operation-start'){reply({ok:!applying});return;}
    if(message?.type==='sic-update-now'){
-     void tick().then(status=>reply({status}),()=>reply({status:'deferred'}));
+     void tick(true).then(status=>reply({status}),()=>reply({status:'deferred'}));
      return true;
    }
  }

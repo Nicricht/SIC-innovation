@@ -63,5 +63,17 @@ vm.runInContext(source.slice(start,end),ctx);
  assert.equal(bridgeStart({type:'sic-bridge-start'},yt,()=>{throw Error('unexpected reply');}),undefined);
  const bridgeBad=await new Promise(r=>bridgeStart({type:'sic-bridge-start',path:'bad'},sender,r));assert.equal(bridgeBad.ok,false);
  const bridgeGood=await new Promise(r=>bridgeStart({type:'sic-bridge-start'},sender,r));assert.equal(bridgeGood.ok,true);assert.equal(bridgeCalls,1);
+ let labOpens=0;
+ const labApi={runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path},tabs:{create:async options=>{
+   assert.equal(options.url,'chrome-extension://id/lab/index.html');assert.equal(options.active,true);
+   labOpens++;return {id:123};
+ }}};
+ const openLab=ctx.createSyntheticLabLauncher(labApi,()=>jobs);
+ assert.equal(openLab({type:'sic-open-synthetic-lab'},{...sender,id:'other'},()=>{throw Error('unexpected reply');}),undefined);
+ assert.equal(openLab({type:'sic-open-synthetic-lab'},yt,()=>{throw Error('unexpected reply');}),undefined);
+ assert.equal((await new Promise(r=>openLab({type:'sic-open-synthetic-lab',url:'https://example.org'},sender,r))).ok,false);
+ jobs=true;assert.equal((await new Promise(r=>openLab({type:'sic-open-synthetic-lab'},sender,r))).ok,false);jobs=false;
+ const [l1,l2]=await Promise.all([new Promise(r=>openLab({type:'sic-open-synthetic-lab'},sender,r)),new Promise(r=>openLab({type:'sic-open-synthetic-lab'},sender,r))]);
+ assert.equal(l1.ok,true);assert.equal(l2.ok,true);assert.equal(labOpens,1);
  console.log('Live update tests: idle course, stale/unknown context, changed tab, study export, manual request and extension-only reload OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

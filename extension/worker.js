@@ -416,6 +416,22 @@ function createBridgeStarter(api,isApplying=()=>false){
     return true;
   };
 }
+// Open exactly one fixed extension-owned page, never a caller-supplied URL.
+function createSyntheticLabLauncher(api,isApplying=()=>false){
+  let opening=null;
+  return (m,s,reply)=>{
+    if(m?.type!=='sic-open-synthetic-lab')return;
+    if(s.id!==api.runtime.id||s.frameId!==0||!Number.isInteger(s.tab?.id))return;
+    try{const u=new URL(s.url||s.tab.url);if(u.origin!=='https://innovacien.com'||!u.pathname.startsWith('/cursos/'))return;}catch{return;}
+    if(Object.keys(m).length!==1||isApplying()){reply({ok:false});return;}
+    if(!opening){
+      opening=api.tabs.create({url:api.runtime.getURL('lab/index.html'),active:true})
+        .then(tab=>({ok:Number.isInteger(tab.id)}),()=>({ok:false}))
+        .finally(()=>{opening=null;});
+    }
+    void opening.then(reply);return true;
+  };
+}
 if(chrome.alarms&&chrome.runtime.sendNativeMessage){
  let updater;
  const study=createStudyLaunch(chrome,()=>crypto.randomUUID(),()=>!updater?.isApplying());
@@ -423,4 +439,5 @@ if(chrome.alarms&&chrome.runtime.sendNativeMessage){
  const groqQuota=createGroqQuota(chrome,()=>crypto.randomUUID());
  study.start();groqQuota.start();updater.start();
  chrome.runtime.onMessage.addListener(createBridgeStarter(chrome,()=>updater.isApplying()));
+ chrome.runtime.onMessage.addListener(createSyntheticLabLauncher(chrome,()=>updater.isApplying()));
 }

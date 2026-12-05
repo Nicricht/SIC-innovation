@@ -53,3 +53,4 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
       - run: python tests/check_one_click_browser.py
+      - run: python tests/check_packaged_lab.py

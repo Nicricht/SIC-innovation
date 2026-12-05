@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {prepare,validate,evaluate,run,mockProvider,realSyntheticProvider}=require('../lab/sic-challenge.cjs');
+const {prepare,validate,evaluate,run,mockProvider,realSyntheticProvider,sameData,checkedCache}=require('../lab/sic-challenge.cjs');
 (async()=>{
   const {items,prompt,max_completion_tokens}=prepare();
   assert.equal(items.length,3);
@@ -34,5 +34,22 @@ const {prepare,validate,evaluate,run,mockProvider,realSyntheticProvider}=require
   await assert.rejects(run({provider:async()=>{throw Error('HTTP 429');},cache:failureCache}),/429/);
   assert.equal(failureCache.size,0);
   await assert.rejects(run({provider,mode:'live-course'}),/Modo/);
+  assert.equal(sameData({b:2,a:[{y:1,x:null}]},{a:[{x:null,y:1}],b:2}),true);
+  assert.equal(sameData({a:[1,2]},{a:[2,1]}),false);
+  assert.equal(sameData({a:null},{a:0}),false);
+  assert.equal(sameData({a:null},{}),false);
+  const records={};
+  const reverse=v=>Array.isArray(v)?v.map(reverse):v!==null&&typeof v==='object'?Object.fromEntries(Object.keys(v).reverse().map(k=>[k,reverse(v[k])])):v;
+  const storage={get:async k=>k in records?{[k]:structuredClone(records[k])}:{},set:async o=>Object.assign(records,reverse(o))};
+  const durable=checkedCache(storage);
+  let storageCalls=0;const storageProvider=async()=>{storageCalls++;return original;};
+  assert.equal((await run({provider:storageProvider,cache:durable})).cached,false);
+  assert.equal((await run({provider:storageProvider,cache:checkedCache(storage)})).cached,true);
+  assert.equal(storageCalls,1);
+  const key=Object.keys(records)[0];records[key].answers[0].alternativa=1;
+  await assert.rejects(run({provider:storageProvider,cache:checkedCache(storage)}),/alterado/);
+  assert.equal(storageCalls,1);
+  const broken=checkedCache({get:async()=>({}),set:async()=>{}});
+  await assert.rejects(run({provider:storageProvider,cache:broken}),/Integridad/);
   console.log('Synthetic challenge: evidence, strict JSON, abstention, scoring, budget, cache and concurrency OK (no network)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

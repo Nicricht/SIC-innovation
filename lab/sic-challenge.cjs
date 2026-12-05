@@ -77,16 +77,52 @@ async function realSyntheticProvider(payload){
   if(!res.ok)throw Error('Puente/Groq HTTP '+res.status+'; sin reintento');
   return res.json();
 }
+function normalize(v){
+  if(Array.isArray(v))return v.map(normalize);
+  if(v!==null&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])]));
+  return v;
+}
+function sameData(a,b){return JSON.stringify(normalize(a))===JSON.stringify(normalize(b));}
 const pending=new WeakMap();
+function checkedCache(storage){
+  const prefix='sic-synthetic-lab-v1:';
+  const slot=key=>{
+    if(!/^[a-f0-9]{64}$/.test(key))throw Error('Clave sintética inválida');
+    return prefix+key;
+  };
+  return {
+    async get(key){
+      const k=slot(key), value=(await storage.get(k))[k];
+      if(value===undefined)return undefined;
+      // The cache is restricted to this immutable fictional fixture.
+      if(!value||value.fixture!==fixture.id||value.model!==MODEL||
+         !['simulated','groq-synthetic'].includes(value.mode)||!value.score?.passed)
+        throw Error('Registro sintético no verificable');
+      const answers=validate({modelo:MODEL,respuesta:JSON.stringify({respuestas:value.answers})},prepare().items);
+      if(!evaluate(answers).passed)throw Error('Registro sintético alterado');
+      return value;
+    },
+    async set(key,value){
+      const k=slot(key);
+      await storage.set({[k]:structuredClone(value)});
+      const read=(await storage.get(k))[k];
+      if(!sameData(value,read))throw Error('Integridad de almacenamiento no confirmada');
+    }
+  };
+}
 async function run({provider=mockProvider,cache=new Map(),mode='simulated'}={}){
   if(!['simulated','groq-synthetic'].includes(mode))throw Error('Modo de laboratorio inválido');
   const {items,prompt,max_completion_tokens}=prepare();
   const key=crypto.createHash('sha256').update(JSON.stringify([VERSION,MODEL,mode,prompt])).digest('hex');
-  if(cache.has(key))return {...structuredClone(cache.get(key)),cached:true};
   let active=pending.get(cache);
   if(!active){active=new Map();pending.set(cache,active);}
   if(active.has(key))return {...structuredClone(await active.get(key)),cached:true};
   const task=(async()=>{
+    const existing=await cache.get(key);
+    if(existing!==undefined){
+      if(existing.mode!==mode)throw Error('Modo de caché no coincide');
+      return {...structuredClone(existing),cached:true};
+    }
     const start=performance.now();
     const data=await provider({prompt,max_completion_tokens});
     const answers=validate(data,items);
@@ -96,7 +132,10 @@ async function run({provider=mockProvider,cache=new Map(),mode='simulated'}={}){
       tokens:mode==='simulated'?null:tokens,estimatedUpperBudget:bytes(prompt)+128+OUTPUT_CAP,
       elapsedMs:Math.round(performance.now()-start),cached:false};
     // Do not cache a failed score as a successful run. Keep result available for review.
-    if(score.passed)cache.set(key,structuredClone(result));
+    if(score.passed){
+      await cache.set(key,structuredClone(result));
+      if(!sameData(result,await cache.get(key)))throw Error('Integridad de caché no confirmada');
+    }
     return result;
   })();
   active.set(key,task);
@@ -114,4 +153,4 @@ if(require.main===module){
       .catch(e=>{console.error(e.message);process.exitCode=1;});
   }
 }
-module.exports={prepare,validate,evaluate,run,mockProvider,realSyntheticProvider};
+module.exports={prepare,validate,evaluate,run,mockProvider,realSyntheticProvider,normalize,sameData,checkedCache};

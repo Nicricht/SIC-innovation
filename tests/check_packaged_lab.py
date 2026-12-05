@@ -1,8 +1,9 @@
 # Validate the actual MV3 extension package in a clean Chromium profile.
 # No real course, credentials or provider requests.
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parent.parent
 extension = root / 'extension'
@@ -20,13 +21,17 @@ with TemporaryDirectory() as profile, sync_playwright() as p:
     external = []
     page.on('request', lambda r: external.append(r.url) if r.url.startswith(('http:', 'https:')) else None)
     page.goto(f'chrome-extension://{extension_id}/lab/index.html')
-    page.wait_for_function('document.getElementById("output").textContent.includes("aprobado")')
-    result = page.evaluate('JSON.parse(document.getElementById("output").textContent)')
+    output = page.locator('#output')
+    expect(output).to_be_visible()
+    expect(output).to_contain_text('"aprobado": true')
+    result = json.loads(output.inner_text())
     assert result['aprobado'] and result['consultasGroq'] == 0
     assert result['pantallasCapturadas'] == 3 and result['pantallasSeleccionadas'] == 3
     assert result['enviosSimulados'] == 1 and result['ejecuciones'] == 1
     page.click('#run')
-    page.wait_for_function('JSON.parse(document.getElementById("output").textContent).reutilizado === true')
+    expect(output).to_contain_text('"reutilizado": true')
+    reused = json.loads(output.inner_text())
+    assert reused['ejecuciones'] == 1 and reused['enviosSimulados'] == 1
     assert not external
     context.close()
 print('MV3 packaged offline lab: automatic execution, local receipt, reuse, no network OK')

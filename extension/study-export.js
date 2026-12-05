@@ -125,12 +125,12 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
   async function exportNow(id,token=null){
     if(running||!/^[-\w]{11}$/.test(id||''))return;
     running=true;button.disabled=true;button.textContent='SIC · Buscando transcripción…';
-    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null;
+    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null,persist=false,stored=false;
     try{
       if(token){
         for(let i=0;i<10&&!claimed;i++){
           const r=await chrome.runtime.sendMessage({type:'sic-study-claim',id,token});
-          claimed=r?.ok===true;if(claimed)studyAI=r.studyAI===true||r.studyLocal===true;else await wait(500);
+          claimed=r?.ok===true;if(claimed){studyAI=r.studyAI===true||r.studyLocal===true;persist=r.persist===true;}else await wait(500);
         }
         if(!claimed)throw Error('Autorización de descarga no disponible. Puedes iniciar el estudio nuevamente.');
       }
@@ -155,6 +155,14 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
       if(state?.ok!==true)throw Error('Actualización en curso. Vuelve a intentar.');
       granted=true;
       if(await valid()!=='ready')throw Error('El reproductor cambió antes de guardar. No se descargó el archivo.');
+      if(persist){
+        const saved=await chrome.runtime.sendMessage({type:'sic-study-done',id,token,saved:true,rows:result.rows,segments:result.rows.length,gaps:result.details.longGaps});
+        if(!saved?.ok)throw Error('No se pudo guardar en Chrome. Comprueba el espacio o la clase.');
+        stored=true;claimed=false;
+        button.textContent='SIC · Guardado en Chrome ('+result.rows.length+' segmentos)';
+        button.title='Sin descarga automática. Pulsa el botón si deseas exportar un TXT.';
+        return;
+      }
       const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
       const a=document.createElement('a');a.href=url;a.download='SIC-transcripcion-'+id+(result.details.longGaps?'-con-saltos':'')+'.txt';a.click();requested=true;segments=result.rows.length;gaps=result.details.longGaps;if(studyAI&&result.text.length<=192000)studyText=result.text;setTimeout(()=>URL.revokeObjectURL(url),1000);
       button.textContent='SIC · TXT solicitado ('+result.rows.length+' segmentos'+(result.details.longGaps?', '+result.details.longGaps+' saltos largos':'')+')';

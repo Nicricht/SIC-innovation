@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $body = [Console]::In.ReadToEnd()
 try {
     $r = Invoke-RestMethod -Uri 'https://api.groq.com/openai/v1/chat/completions' -Method Post -Headers @{Authorization = ('Bearer ' + $env:GROQ_API_KEY)} -ContentType 'application/json' -Body $body -TimeoutSec 90 -ErrorAction Stop
-    $out = @{status=200; respuesta=$r.choices[0].message.content}
+    $out = @{status=200; respuesta=$r.choices[0].message.content; usage=$r.usage}
 } catch {
     $status = 502
     if ($_.Exception.Response) { try { $status = [int]$_.Exception.Response.StatusCode } catch {} }
@@ -54,7 +54,7 @@ def detalle_seguro(value):
     return value[:350]
 
 
-def consultar(prompt):
+def consultar(prompt, max_completion_tokens=None):
     global calls
     if calls >= MAX_CALLS:
         return 429, {'error': 'Limite local de consultas por sesion alcanzado'}
@@ -64,6 +64,8 @@ def consultar(prompt):
     calls += 1
     # Mantiene el mismo formato que la prueba exitosa de PowerShell.
     payload = {'model': MODEL, 'messages': [{'role': 'user', 'content': prompt}]}
+    if max_completion_tokens is not None:
+        payload['max_completion_tokens'] = max_completion_tokens
     try:
         proc = subprocess.run([ps, '-NoProfile', '-NonInteractive', '-Command', PS_SCRIPT],
                               input=json.dumps(payload, ensure_ascii=True).encode('ascii'),
@@ -81,7 +83,13 @@ def consultar(prompt):
         msg = data.get('respuesta')
         if not isinstance(msg, str) or not msg.strip():
             return 502, {'error': 'Groq no devolvio texto utilizable'}
-        return 200, {'respuesta': msg, 'modelo': MODEL, 'consultas': calls}
+        result = {'respuesta': msg, 'modelo': MODEL, 'consultas': calls}
+        usage = data.get('usage')
+        if isinstance(usage, dict):
+            keys = ('prompt_tokens', 'completion_tokens', 'total_tokens')
+            if all(type(usage.get(k)) is int and usage[k] >= 0 for k in keys):
+                result['usage'] = {k: usage[k] for k in keys}
+        return 200, result
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
         return 502, {'error': 'No se pudo obtener una respuesta valida de PowerShell'}
 
@@ -127,11 +135,14 @@ class Puente(BaseHTTPRequestHandler):
             self.connection.settimeout(15)
             payload = json.loads(self.rfile.read(size).decode('utf-8'))
             prompt = payload.get('prompt')
+            cap = payload.get('max_completion_tokens')
+            if cap is not None and (type(cap) is not int or not 256 <= cap <= 2000):
+                raise ValueError()
             if not isinstance(prompt, str) or not 0 < len(prompt.strip()) <= MAX_CHARS:
                 raise ValueError()
         except (ValueError, AttributeError, TimeoutError, OSError):
             return self.responder(400, {'error': 'Prompt invalido o superior a 16000 caracteres'})
-        status, data = consultar(prompt)
+        status, data = consultar(prompt, cap)
         self.responder(status, data)
         print(f'Groq: HTTP {status} | consultas de esta sesion: {calls}', flush=True)
 

@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.24 (candidato): extracción rápida de subtítulos
+## 0.4.25 (candidato): biblioteca local y contexto compacto
+El botón Iniciar guarda los segmentos originales y sus tiempos en chrome.storage.local por URL de clase e ID del video, sin descarga automática. Biblioteca local con consulta y exportación TXT explícita. Recupera una transcripción existente antes de abrir YouTube. La captura opcional de práctica/revisión sigue siendo local; no se inicia ni responde una evaluación ni se envían preguntas a Groq. Con consentimiento, una consulta por tema utiliza fragmentos seleccionados por relevancia léxica o muestreo temporal para visión general (máximo 10500 caracteres de contexto). La respuesta JSON se valida, con evidencia en segundos, caché de hasta ocho temas por registro y límites explícitos de contexto parcial. El puente anterior acepta el prompt; la versión Python de este commit añade límite de salida y telemetría real si el usuario actualiza el puente. La extensión registra caracteres y tokens reales solo cuando están disponibles; no inventa métricas. Cuota local de Chrome, sin descarga de respaldo automática. Pendiente validar en Chrome real. La captura de práctica sin transcripción no se guarda en esta versión. No se modifica el actualizador.
+
+## 0.4.24 (histórico): extracción rápida de subtítulos
 Lectura directa del DOM sin desplazamiento cuando los extremos y la estabilidad son suficientes. Dos comprobaciones de 150 ms en lugar de 750 ms; desplazamiento de 85 % de la altura con solapamiento solo si faltan segmentos. Si el DOM tarda en actualizarse, se espera hasta 750 ms antes de seguir. Se conserva validación de identidad, cobertura, deduplicación y aviso de saltos. En listas virtualizadas, se completa el recorrido tras volver al inicio. La mejora de espera es sintética; velocidad real depende de YouTube y Chrome. Sin cambios al flujo de evaluaciones ni al actualizador.
 
 ## 0.4.23 (histórico): recuperar detección del reproductor embebido

@@ -135,5 +135,78 @@ const ctx=vm.createContext({URL});vm.runInContext(source.slice(start,end),ctx);
  assert.equal(findTranscriptControl({querySelectorAll:()=>[]}),null);
  await assert.rejects(gatherStudy(doc,{valid:async()=>false,wait:async()=>{},scrollBox:()=>null,duration:()=>120}),/Cambió/);
  await assert.rejects(gatherStudy(doc,{valid:async()=>true,wait:async()=>{},scrollBox:()=>null,duration:()=>300}),/incompleto/);
+ // Run the actual panel, ticket worker, exporter, storage, quota and note
+ // pipeline together. No live site, assessment, secret or provider request.
+ const {mount,createLibrary,libraryKey}=require('../extension/study-video.js');
+ const integrationMemory={};
+ const local={
+   get:async k=>k===null?structuredClone(integrationMemory):integrationMemory[k]===undefined?{}:{[k]:structuredClone(integrationMemory[k])},
+   set:async o=>Object.assign(integrationMemory,structuredClone(o))
+ };
+ let openedTabs=0,providerCalls=0,bridgeStarts=0,nonceSeq=0,bridgeReady=false;
+ const nonce=()=>String(++nonceSeq).padStart(8,'0')+'-1234-1234-1234-123456789abc';
+ const integratedApi={runtime:{id:'extension'},storage:{local},tabs:{
+   get:async()=>({url:course.url}),
+   create:async({url})=>{
+     openedTabs++;
+     setImmediate(()=>{
+       const sender={id:'extension',frameId:0,tab:{id:8},url};
+       vm.runInContext(exportSource,vm.createContext({
+         URL,window:win,location:new URL(url),document:storeDoc,
+         setTimeout:fn=>queueMicrotask(fn),getComputedStyle:()=>({overflowY:'visible'}),
+         chrome:{runtime:{sendMessage:async m=>{
+           if(m.type==='sic-study-export-begin'||m.type==='sic-study-export-end')return {ok:true};
+           return new Promise(resolve=>integratedStudy.handle(m,sender,resolve));
+         }}}
+       }));
+     });
+     return {id:8};
+   }
+ }};
+ const integratedStudy=ctx.createStudyLaunch(integratedApi,nonce,()=>true);
+ const integratedQuota=ctx.createGroqQuota(integratedApi,nonce);
+ const bridgeHandler=ctx.createBridgeStarter({runtime:{id:'extension',getManifest:()=>({version:'0.4.29'}),sendNativeMessage:async(host,req)=>{
+   assert.equal(req.op,'bridge-start');bridgeStarts++;bridgeReady=true;return {ok:true};
+ }}});
+ const sendIntegrated=m=>new Promise(resolve=>{
+   if(m.type==='sic-bridge-start')bridgeHandler(m,course,resolve);
+   else if(m.type.startsWith('sic-groq-'))integratedQuota.handle(m,course,resolve);
+   else integratedStudy.handle(m,course,resolve);
+ });
+ const statuses=[];
+ let click,finish;
+ const fakeNode=()=>({style:{},children:[],append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},addEventListener(){}});
+ const library=createLibrary(local);
+ mount({
+   button:{addEventListener:(event,handler)=>{click=handler;}},
+   panel:fakeNode(),library,loc:{href:course.url},allowAI:()=>true,
+   doc:{querySelectorAll:()=>[],createElement:fakeNode},
+   perf:{getEntriesByType:()=>[{name:'https://img.youtube.com/vi/'+id+'/maxresdefault.jpg',startTime:1}],now:()=>5},
+   send:sendIntegrated,wait:async()=>new Promise(r=>setImmediate(r)),schedule:()=>{},
+   setBusy:busy=>{if(!busy)finish();},onStatus:(message,stage)=>statuses.push(stage),
+   bridgeRequest:async(url,opts)=>{
+     assert.equal(url,'http://127.0.0.1:8765/analizar');assert.equal(opts.targetAddressSpace,'loopback');
+     if(opts.method==='OPTIONS'){if(!bridgeReady)throw Error('offline');return {ok:true,status:204};}
+     assert.equal(bridgeReady,true);assert.equal(JSON.parse(opts.body).max_completion_tokens,1500);providerCalls++;
+     return {ok:true,status:200,json:async()=>({
+       modelo:'openai/gpt-oss-120b',
+       respuesta:JSON.stringify({resumen:'Apunte sintético',conceptos:[],ejercicios:[],limitaciones:'Contexto parcial'}),
+       usage:{prompt_tokens:100,completion_tokens:50,total_tokens:150}
+     })};
+   }
+ });
+ const runClick=()=>new Promise(resolve=>{finish=resolve;click();});
+ await runClick();
+ const record=(await local.get(libraryKey(course.url,id)))[libraryKey(course.url,id)];
+ assert.equal(record.segments,7);assert.equal(record.notes.length,1);
+ assert.equal(record.notes[0].usage.total_tokens,150);
+ assert.equal(openedTabs,1);assert.equal(bridgeStarts,1);assert.equal(providerCalls,1);
+ assert.ok(statuses.includes('done'));assert.ok(statuses.includes('ai-done'));
+ assert.equal((await integratedQuota.stats()).stats.day.measuredTokens,150);
+ await runClick();
+ assert.equal(openedTabs,1,'cached record must not open another YouTube tab');
+ assert.equal(providerCalls,1,'cached note must not consume another request');
+ assert.equal(bridgeStarts,1);
+ console.log('Integrated one-click simulation: panel, exporter, durable library, demand-start, quota and cached notes passed');
  console.log('One-click study: ticket binding, replay rejection, idle guard, auto-open and coverage checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

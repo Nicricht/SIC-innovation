@@ -232,7 +232,7 @@
     const exportButton=doc.createElement('button');exportButton.textContent='Descargar TXT (opcional)';
     exportButton.addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([recordText(record)],{type:'text/plain;charset=utf-8'}));const a=doc.createElement('a');a.href=url;a.download='SIC-'+record.id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});panel.append(exportButton);
   }
-  function mount({button,panel,library=null,query=()=>'',canLaunch=()=>true,setBusy=()=>{},onStatus=()=>{},allowAI=()=>false,onNotes=null,allowQuiz=()=>false,captureQuiz=null,onBundle=null,wait=ms=>new Promise(r=>setTimeout(r,ms)),doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval}) {
+  function mount({button,panel,library=null,query=()=>'',canLaunch=()=>true,setBusy=()=>{},onStatus=()=>{},allowAI=()=>false,onNotes=null,allowQuiz=()=>false,captureQuiz=null,onBundle=null,wait=ms=>new Promise(r=>setTimeout(r,ms)),doc=document,perf=performance,loc=location,send=m=>chrome.runtime.sendMessage(m),schedule=setInterval,bridgeRequest=fetch}) {
   if(!button||!panel)return;
   panel.hidden=true;
   let route=loc.href, since=0;
@@ -285,7 +285,7 @@
         else{
           onStatus('Groq · reservando cuota para una consulta…','ai');
           try{
-            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI(),request:createBudgetRequest(send,fetch,()=>valid()&&allowAI(),request=>ensureBridge(send,request,()=>valid()&&allowAI()))});
+            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI(),request:createBudgetRequest(send,bridgeRequest,()=>valid()&&allowAI(),request=>ensureBridge(send,request,()=>valid()&&allowAI(),wait))});
             record=await library.patch(expectedRoute,item.id,record.revision,{notes:[...(record.notes||[]),note].slice(-8)});
             onStatus('Apuntes guardados · '+note.inputChars+' caracteres enviados'+(note.usage?' · '+note.usage.total_tokens+' tokens reales':' · tokens reales no informados por el puente')+'.','ai-done');
           }catch(e){onStatus('Transcripción guardada; apuntes pendientes: '+e.message,'ai-error');}

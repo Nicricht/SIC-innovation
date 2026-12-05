@@ -280,9 +280,79 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
  }
  return {busy,handle,start};
 }
+
+ // Local budget for study requests only. Rolling windows and a durable lease
+ // survive worker suspension, browser reload and multiple course tabs.
+ function createGroqQuota(api,nonce,now=()=>Date.now()){
+   const key='sic-groq-budget-v1',minute=60000,day=86400000,lease=180000;
+   const limits={tpm:6400,tpd:160000,rpm:24,rpd:800};
+   let queue=Promise.resolve();
+   const serialize=fn=>{const next=queue.then(fn,fn);queue=next.catch(()=>{});return next;};
+   const fresh=()=>({schema:1,events:[],pending:null,cooldown:0});
+   async function load(){
+     const stored=(await api.storage.local.get(key))[key];
+     if(stored!==undefined&&(!stored||stored.schema!==1||!Array.isArray(stored.events)))throw Error('Invalid local quota');
+     const s=stored||fresh(),t=now();
+     // If a worker/browser disappeared during a call, conservatively charge
+     // the full reservation. Do not silently release unknown usage.
+     if(s.pending&&s.pending.until<=t){
+       s.events.push({at:s.pending.until,tokens:s.pending.reserved,measured:false});
+       s.pending=null;
+     }
+     s.events=s.events.filter(e=>e.at>t-day);
+     return s;
+   }
+   const save=s=>api.storage.local.set({[key]:s});
+   function snapshot(s){
+     const t=now(),last=s.events.filter(e=>e.at>t-minute);
+     const sum=rows=>rows.reduce((n,e)=>n+e.tokens,0);
+     const pending=s.pending?.reserved||0;
+     return {limits:{...limits},minute:{tokens:sum(last)+pending,requests:last.length+(s.pending?1:0)},day:{tokens:sum(s.events)+pending,requests:s.events.length+(s.pending?1:0),measuredTokens:sum(s.events.filter(e=>e.measured)),estimatedTokens:sum(s.events.filter(e=>!e.measured))+pending},active:!!s.pending,retryAfter:Math.max(0,Math.ceil((s.cooldown-t)/1000))};
+   }
+   function reserve(tab,inputBytes,outputCap){
+     return serialize(async()=>{
+       if(!Number.isInteger(inputBytes)||inputBytes<1||inputBytes>16000||!Number.isInteger(outputCap)||outputCap<256||outputCap>2000)return {ok:false,reason:'invalid'};
+       // UTF-8 bytes plus overhead is deliberately conservative, not a
+       // tokenizer measurement. Completion cap includes reasoning tokens.
+       const reserved=inputBytes+128+outputCap,s=await load(),t=now(),stats=snapshot(s);
+       if(reserved>limits.tpm)return {ok:false,reason:'context',stats};
+       if(s.pending)return {ok:false,reason:'busy',stats};
+       if(s.cooldown>t)return {ok:false,reason:'cooldown',stats};
+       if(stats.day.requests>=limits.rpd||stats.day.tokens+reserved>limits.tpd)return {ok:false,reason:'day',stats};
+       if(stats.minute.requests>=limits.rpm||stats.minute.tokens+reserved>limits.tpm)return {ok:false,reason:'minute',stats};
+       const token=nonce();s.pending={token,tab,reserved,until:t+lease};
+       await save(s);return {ok:true,token,reserved,stats:snapshot(s)};
+     });
+   }
+   function settle(tab,token,usage,status){
+     return serialize(async()=>{
+       const s=await load(),p=s.pending;
+       if(!p||p.tab!==tab||p.token!==token)return {ok:false};
+       const measured=usage&&Number.isInteger(usage.total_tokens)&&usage.total_tokens>=0&&usage.total_tokens<=1000000;
+       s.events.push({at:now(),tokens:measured?usage.total_tokens:p.reserved,measured:!!measured});
+       s.pending=null;
+       // Do not retry a provider rejection. Respect a conservative pause
+       // even when the older local bridge does not expose Retry-After.
+       if(status===429)s.cooldown=Math.max(s.cooldown,now()+minute);
+       await save(s);return {ok:true,stats:snapshot(s)};
+     });
+   }
+   function stats(){return serialize(async()=>{const s=await load();await save(s);return {ok:true,stats:snapshot(s)};});}
+   function handle(m,s,reply){
+     if(!['sic-groq-reserve','sic-groq-settle','sic-groq-stats'].includes(m?.type))return;
+     if(s.id!==api.runtime.id||s.frameId!==0||!Number.isInteger(s.tab?.id))return;
+     try{const u=new URL(s.url||s.tab.url);if(u.origin!=='https://innovacien.com'||!u.pathname.startsWith('/cursos/'))return;}catch{return;}
+     const tab=s.tab.id;
+     const result=m.type==='sic-groq-reserve'?reserve(tab,m.inputBytes,m.outputCap):m.type==='sic-groq-settle'?settle(tab,m.token,m.usage,m.status):stats();
+     void result.then(reply,()=>reply({ok:false,reason:'storage'}));return true;
+   }
+   return {reserve,settle,stats,handle,start:()=>api.runtime.onMessage.addListener(handle)};
+ }
+
 if(chrome.alarms&&chrome.runtime.sendNativeMessage){
  let updater;
  const study=createStudyLaunch(chrome,()=>crypto.randomUUID(),()=>!updater?.isApplying());
  updater=createLiveUpdater(chrome,()=>jobs.size>0||study.busy());
- study.start();updater.start();
+ const groqQuota=createGroqQuota(chrome,()=>crypto.randomUUID());
+ study.start();groqQuota.start();updater.start();
 }

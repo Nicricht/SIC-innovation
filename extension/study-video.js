@@ -90,7 +90,7 @@
     return '# Apuntes de estudio SIC\nModelo: '+MODEL+'\nGeneración a partir de los subtítulos disponibles; revisar posibles errores.\n\n'+output.join('\n\n');
   }
 
-  const LIB_PREFIX='sic-library-v1:', PROMPT_VERSION=1, CONTEXT_LIMIT=10500;
+  const LIB_PREFIX='sic-library-v1:', PROMPT_VERSION=2, CONTEXT_LIMIT=3900;
   function libraryKey(route,id){return LIB_PREFIX+JSON.stringify([route,id]);}
   function createLibrary(storage){
     return {
@@ -105,6 +105,7 @@
   }
   const stop=new Set('de la el los las un una unos unas que en por para con del al y o es se su sus como cual cuáles qué cómo a este esta estos estas sobre lo le les'.split(' '));
   function words(s){return (s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>2&&!stop.has(w));}
+  const utf8=s=>new TextEncoder().encode(s).length;
   function compactContext(rows,query=''){
     if(!Array.isArray(rows)||!rows.length)throw Error('Sin transcripción.');
     const chunks=[],seen=new Set();let chunk=null;
@@ -114,7 +115,7 @@
       // repetitions at distinct points of the lesson and original rows intact.
       const fingerprint=Math.floor(row.sec/30)+'|'+text.toLowerCase();
       if(seen.has(fingerprint))continue;seen.add(fingerprint);
-      if(!chunk||chunk.text.length+text.length>1000){chunk={sec:row.sec,text:''};chunks.push(chunk);}
+      if(!chunk||utf8(chunk.text)+utf8(text)+1>850){chunk={sec:row.sec,text:''};chunks.push(chunk);}
       chunk.text+=(chunk.text?' ':'')+text;
     }
     const terms=[...new Set(words(query))];
@@ -128,14 +129,35 @@
     }else{
       // For a general overview, sample across the whole duration, not just
       // the first minutes. A sampled overview is explicitly non-exhaustive.
-      const n=Math.min(10,chunks.length);
+      const n=Math.min(4,chunks.length);
       for(let i=0;i<n;i++)selected.push(chunks[Math.round(i*(chunks.length-1)/Math.max(1,n-1))]);
     }
     const result=[];let used=0;
-    for(const c of selected){const line='['+c.sec+'s] '+c.text;if(used+line.length+1>CONTEXT_LIMIT)continue;result.push(c);used+=line.length+1;}
+    for(const c of selected){const line='['+c.sec+'s] '+c.text;const bytes=utf8(line)+1;if(used+bytes>CONTEXT_LIMIT)continue;result.push(c);used+=bytes;}
     result.sort((a,b)=>a.sec-b.sec);
     if(!result.length)throw Error('Sin contexto utilizable.');
     return {text:result.map(c=>'['+c.sec+'s] '+c.text).join('\n'),seconds:result.map(c=>c.sec),selected:result.length,total:chunks.length};
+  }
+
+  function createBudgetRequest(send,request=fetch){
+    const messages={context:'La solicitud excede el presupuesto por minuto. Reduce el contexto.',busy:'Otra consulta de Groq está activa.',cooldown:'Groq está en pausa por límite de velocidad.',day:'Presupuesto diario de SIC agotado.',minute:'Presupuesto por minuto de SIC agotado.',storage:'No se pudo comprobar la cuota local. Consulta bloqueada.',invalid:'Solicitud fuera de límites.'};
+    return async(url,options)=>{
+      const body=JSON.parse(options.body),cap=body.max_completion_tokens;
+      const r=await send({type:'sic-groq-reserve',inputBytes:utf8(body.prompt),outputCap:cap});
+      if(!r?.ok||typeof r.token!=='string')throw Error(messages[r?.reason]||'No se pudo reservar cuota de Groq.');
+      let usage=null,status=0;
+      try{
+        const response=await request(url,options);status=response.status||0;
+        if(!response.ok)return response;
+        const data=await response.json();
+        // Count provider usage even when the downstream JSON is rejected.
+        usage=data.usage||null;
+        return {ok:true,status,json:async()=>data};
+      }finally{
+        const done=await send({type:'sic-groq-settle',token:r.token,usage,status});
+        if(!done?.ok)throw Error('No se pudo registrar el consumo; reserva conservada hasta su vencimiento.');
+      }
+    };
   }
   async function generateCompactNotes(rows,query='',{request=fetch,valid=()=>true,signalFor=()=>AbortSignal.timeout(115000)}={}){
     query=String(query).trim().slice(0,160);
@@ -211,9 +233,9 @@
         const cached=(record.notes||[]).find(n=>n.query===topic&&n.version===PROMPT_VERSION&&n.model===MODEL);
         if(cached)onStatus('Apuntes recuperados de Chrome; 0 consultas nuevas.','ai-done');
         else{
-          onStatus('Groq · una consulta con contexto reducido…','ai');
+          onStatus('Groq · reservando cuota para una consulta…','ai');
           try{
-            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI()});
+            const note=await generateCompactNotes(record.rows,topic,{valid:()=>valid()&&allowAI(),request:createBudgetRequest(send)});
             record=await library.patch(expectedRoute,item.id,record.revision,{notes:[...(record.notes||[]),note].slice(-8)});
             onStatus('Apuntes guardados · '+note.inputChars+' caracteres enviados'+(note.usage?' · '+note.usage.total_tokens+' tokens reales':' · tokens reales no informados por el puente')+'.','ai-done');
           }catch(e){onStatus('Transcripción guardada; apuntes pendientes: '+e.message,'ai-error');}
@@ -334,6 +356,6 @@
   });
   sync();schedule(sync,1000);
   }
-  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes,embeddedCandidate,createLibrary,libraryKey,compactContext,generateCompactNotes,recordText};return;}
+  if(typeof module==='object'&&module.exports){module.exports={parse,candidates,mount,chunks,generateNotes,embeddedCandidate,createLibrary,libraryKey,compactContext,generateCompactNotes,recordText,createBudgetRequest};return;}
   if(window===window.top&&location.origin==='https://innovacien.com')globalThis.SICStudyVideo={mount,generateNotes,createLibrary,showRecord};
 })();

@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.25';
+  const VERSION='0.4.26';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -253,7 +253,7 @@ host.id='sic-extension-panel';
 host.style.cssText='position:fixed;z-index:2147483647;left:12px;bottom:75px;width:290px;max-width:95vw';
 document.documentElement.append(host);
 const root=host.attachShadow({mode:'closed'});
-root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Guardar en Chrome</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyQuiz" type="checkbox"> Autorizo capturar localmente preguntas de práctica o revisión ya accesibles, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0">Tema opcional para Groq <input id="studyTopic" maxlength="160" placeholder="Visión general" style="width:95%"></label><button id="library">Biblioteca local</button><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
+root.innerHTML=`<style>:host{font:13px system-ui;color:#eaf1ff}section{background:#17253a;border:1px solid #617ca3;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0006}header{font-weight:700;font-size:15px;margin-bottom:8px}button{border:0;border-radius:6px;padding:9px;cursor:pointer;font:inherit;font-weight:600}#go{background:#73e0b3;color:#102a26;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:default}#min{float:right;padding:2px 7px;background:#344962;color:white}#status{font-size:12px;color:#c9ddf5;margin:8px 0;overflow-wrap:anywhere}#studyChoices{max-height:180px;overflow:auto;font-size:12px}#tools{display:flex;flex-wrap:wrap;gap:5px}summary{cursor:pointer;color:#c9ddf5;margin:8px 0}</style><section><header>SIC · Asistente local <button id="min" aria-label="Minimizar">−</button></header><div id="body"><div>Versión ${R.VERSION} · Modo estudio</div><div id="status" role="status">Listo para obtener la transcripción de la clase.</div><button id="go">Iniciar · Guardar en Chrome</button><label style="display:block;font-size:11px;margin:6px 0"><input id="studyQuiz" type="checkbox"> Autorizo capturar localmente preguntas de práctica o revisión ya accesibles, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0"><input id="studyAI" type="checkbox"> Autorizo enviar los subtítulos de este video a Groq para crear apuntes y ejercicios originales de práctica, si el curso lo permite.</label><label style="display:block;font-size:11px;margin:6px 0">Tema opcional para Groq <input id="studyTopic" maxlength="160" placeholder="Visión general" style="width:95%"></label><button id="library">Biblioteca local</button><button id="quota">Consumo IA</button><div id="studyChoices" hidden aria-live="polite"></div><details><summary>Herramientas</summary><div id="tools"><button id="diag">Diagnóstico</button><button id="version">Versión</button><button id="updateNow">Actualizar ahora</button></div></details></div></section>`;
 const $=id=>root.getElementById(id);
 function status(text,code='idle'){$('status').textContent=text;lastStatus=code;}
 
@@ -454,6 +454,7 @@ function controls(){
  $('updateNow').disabled=studyLaunching||updateInstalled||checkingUpdate;
  $('version').disabled=updateInstalled;
  $('library').disabled=studyLaunching||updateInstalled||checkingUpdate;
+ $('quota').disabled=studyLaunching||updateInstalled||checkingUpdate;
 }
 $('min').onclick=()=>{$('body').hidden=!$('body').hidden;$('min').textContent=$('body').hidden?'+':'−';};
 $('diag').onclick=()=>{
@@ -488,6 +489,19 @@ $('updateNow').onclick=async()=>{
 };
 if(globalThis.SICStudyVideo){
  const library=globalThis.SICStudyVideo.createLibrary(chrome.storage.local);
+ $('quota').onclick=async()=>{
+   if(studyLaunching||updateInstalled||checkingUpdate)return;
+   studyLaunching=true;controls();
+   try{
+     const r=await chrome.runtime.sendMessage({type:'sic-groq-stats'});
+     if(!r?.ok)throw Error('Sin datos de cuota');
+     const s=r.stats,panel=$('studyChoices');panel.replaceChildren();panel.hidden=false;
+     const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+     pre.textContent='PRESUPUESTO SIC (no saldo de la cuenta Groq)\nÚltimos 60 s: '+s.minute.tokens+' / '+s.limits.tpm+' tokens · '+s.minute.requests+' / '+s.limits.rpm+' consultas\nÚltimas 24 h: '+s.day.tokens+' / '+s.limits.tpd+' tokens · '+s.day.requests+' / '+s.limits.rpd+' consultas\nMedidos: '+s.day.measuredTokens+' · reservados/estimados: '+s.day.estimatedTokens+'\n'+(s.active?'Consulta activa. ':'')+(s.retryAfter?'Pausa: '+s.retryAfter+' s.':'')+'\nNo incluye consultas externas a SIC.';
+     panel.append(pre);status('Presupuesto local consultado.','quota');
+   }catch(e){status('Consumo IA no disponible: '+e.message,'error');}
+   finally{studyLaunching=false;controls();}
+ };
  $('library').onclick=async()=>{
    if(studyLaunching||updateInstalled||checkingUpdate)return;
    studyLaunching=true;controls();

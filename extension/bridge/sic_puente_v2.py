@@ -24,8 +24,10 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $body = [Console]::In.ReadToEnd()
 try {
-    $r = Invoke-RestMethod -Uri 'https://api.groq.com/openai/v1/chat/completions' -Method Post -Headers @{Authorization = ('Bearer ' + $env:GROQ_API_KEY)} -ContentType 'application/json' -Body $body -TimeoutSec 90 -ErrorAction Stop
-    $out = @{status=200; respuesta=$r.choices[0].message.content; usage=$r.usage}
+    $utf8 = [System.Text.Encoding]::UTF8
+    $http = Invoke-WebRequest -Uri 'https://api.groq.com/openai/v1/chat/completions' -Method Post -Headers @{Authorization = ('Bearer ' + $env:GROQ_API_KEY)} -ContentType 'application/json; charset=utf-8' -Body $utf8.GetBytes($body) -UseBasicParsing -TimeoutSec 90 -ErrorAction Stop
+    $r = $utf8.GetString($http.RawContentStream.ToArray()) | ConvertFrom-Json -ErrorAction Stop
+    $out = @{status=[int]$http.StatusCode; respuesta=$r.choices[0].message.content; usage=$r.usage}
 } catch {
     $status = 502
     if ($_.Exception.Response) { try { $status = [int]$_.Exception.Response.StatusCode } catch {} }

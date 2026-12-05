@@ -20,6 +20,8 @@ Se integra inicio del puente bajo demanda mediante el host Windows: operación n
 
 Se añade regresión integrada de un clic: panel real, worker con ticket, exportador ejecutado en contexto simulado, almacenamiento, arranque bajo demanda simulado, transporte con OPTIONS y POST, reserva/cierre de cuota y apuntes guardados. Un segundo clic reutiliza transcripción y apuntes sin abrir otra pestaña ni consultar al proveedor. Sin sitios, cuentas ni llamadas reales en CI.
 
+La prueba real 25 confirmó UTF-8 explícito y telemetría del proveedor (192 tokens en una consulta sintética). El puente candidato usa Invoke-WebRequest con cuerpo UTF-8 y decodifica los bytes de respuesta directamente; se verifica en CI con respuesta HTTP simulada en Windows PowerShell. Falta validación del puente actualizado en el equipo.
+
 ## 0.4.28 (histórico): actualización bajo demanda
 Actualizar ahora pide al host Windows una búsqueda y preparación inmediata (op check) antes de aplicar (op apply). La preparación no modifica el paquete instalado. Se conserva bloqueo de trabajos, confirmación de pestañas, CI push exacto, hashes y recuperación. La tarea del nuevo host consulta cada minuto un manifest público barato para omitir versiones sin cambios; una versión nueva se verifica por la API existente. El host antiguo admite solamente apply y sigue funcionando con paquetes preparados; el panel avisa si necesita migración. El script Windows instalado no se reemplaza automáticamente desde los archivos de la extensión: requiere migración única del host con el script aprobado, sin reinstalar la extensión. No se modifica la política de ejecución. Pruebas de protocolo y coordinación sin descarga real; pendiente comprobar el equipo Windows.
 

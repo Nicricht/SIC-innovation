@@ -22,11 +22,18 @@ jobs:
       - run: node tests/challenge-lab.test.cjs && node lab/sic-challenge.cjs
       - run: node tests/live-update.test.cjs
       - run: cmp bridge/sic_puente_v2.py extension/bridge/sic_puente_v2.py && python -m py_compile bridge/sic_puente_v2.py
+      - run: python tests/test_bridge_utf8.py
 
   updater-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test bridge UTF-8 and usage with offline Windows PowerShell
+        shell: powershell
+        run: python tests/test_bridge_utf8.py
       - name: Parse and run updater self-tests in Windows PowerShell 5.1
         shell: powershell
         run: |

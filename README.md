@@ -2,7 +2,10 @@
 
 Proyecto experimental de asistencia para cursos de video: Chrome, JavaScript, Python y Groq.
 
-## 0.4.26 (candidato): presupuesto local Groq
+## 0.4.27 (candidato): detección y diagnóstico del reproductor
+La captura de pantalla de clase 11 confirma que 0.4.26 no detectó un video visible. Se amplían variantes de embeds sin barra final y dinámicos, enlaces de título móviles/cortos y miniatura visible como respaldo. Se valida el documento emisor y el marco actual incluso durante navegación SPA. Búsqueda hasta 20 muestras, exige tres confirmaciones y muestra códigos de diagnóstico; enlace explícito opcional si la detección sigue fallando. No se adivina el video ni se cambia el flujo de evaluaciones. Las pruebas sintéticas cubren variantes y carga tardía; la causa exacta y reparación de clase 11 siguen pendientes de verificación real.
+
+## 0.4.26 (histórico): presupuesto local Groq
 Presupuesto conservador para las consultas de estudio de SIC: 6400 tokens/24 solicitudes por ventana móvil de 60 segundos; 160000 tokens/800 solicitudes por ventana móvil de 24 horas. Basado en el 80 % de los límites públicos de GPT-OSS 120B, no en el saldo privado de la organización. Una reserva persistente compartida entre pestañas impide llamadas simultáneas. Se reserva por bytes UTF-8 + margen + límite de salida; se contabiliza el uso real informado por el puente incluso si falla el JSON, o se conserva una estimación en caso de respuesta sin telemetría, error o cierre. El botón Consumo IA distingue ambas cifras. Un 429 activa pausa local de 60 segundos sin reintentos automáticos. Se limita el contexto a 3900 bytes; el texto original y la caché permanecen en Chrome. La versión anterior del puente puede ignorar el límite de salida y no devolver uso real: actualizar el puente 0.4.25 es necesario para esas garantías. No incluye tráfico ajeno a SIC ni garantiza la cuota de Groq. No cambia cuestionarios ni envíos. Pruebas sintéticas, sin solicitudes reales.
 
 ## 0.4.25 (histórico): biblioteca local y contexto compacto

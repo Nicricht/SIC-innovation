@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SIC Asistente local",
-  "version": "0.4.26",
+  "version": "0.4.27",
   "description": "Asistente local de estudio y exportación de transcripciones.",
   "background": {
     "service_worker": "worker.js"
@@ -34,7 +34,12 @@
         "https://youtube.com/embed/*",
         "https://m.youtube.com/embed/*",
         "https://www.youtube-nocookie.com/embed/*",
-        "https://youtube-nocookie.com/embed/*"
+        "https://youtube-nocookie.com/embed/*",
+        "https://www.youtube.com/embed",
+        "https://youtube.com/embed",
+        "https://m.youtube.com/embed",
+        "https://www.youtube-nocookie.com/embed",
+        "https://youtube-nocookie.com/embed"
       ],
       "js": [
         "transcript-core.js",

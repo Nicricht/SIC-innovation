@@ -3,14 +3,39 @@
 'use strict';
 const T=globalThis.SICTranscript;
 let session=null;
-// Embed identity is read from the public player navigation links only.
+// Read only the ordinary navigation links and visible player artwork.
+// A title link can use a relative URL, mobile host, or youtu.be.
+function publicPlayerId(raw,base,poster=false){
+ try{
+   const u=new URL(raw,base);
+   if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+   let id=null;
+   if(['www.youtube.com','youtube.com','m.youtube.com','www.youtube-nocookie.com','youtube-nocookie.com'].includes(u.hostname)){
+     if(u.pathname==='/watch')id=u.searchParams.get('v');
+     else id=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/)?.[1];
+   }else if(u.hostname==='youtu.be')id=u.pathname.match(/^\/([\w-]{11})\/?$/)?.[1];
+   else if(poster&&['i.ytimg.com','img.youtube.com'].includes(u.hostname))id=u.pathname.match(/^\/vi(?:_webp)?\/([\w-]{11})\//)?.[1];
+   return /^[\w-]{11}$/.test(id||'')?id:null;
+ }catch{return null;}
+}
 function embeddedIds(){
  const u=new URL(location.href);
- if(!/^\/embed\/?$/.test(u.pathname))return [];
+ if(!/^\/embed(?:\/(?:videoseries|live_stream))?\/?$/.test(u.pathname))return [];
  const ids=new Set();
- for(const a of document.querySelectorAll('a.ytp-title-link[href],.ytp-title a[href],a.ytp-youtube-button[href]')){
-   const video=T.videoId(a.href);
-   if(video)ids.add(video);
+ for(const a of document.querySelectorAll('a.ytp-title-link[href],.ytp-title a[href],a.ytp-youtube-button[href],#movie_player a[href*="/watch?"],#movie_player a[href*="youtu.be/"]')){
+   const id=publicPlayerId(a.href||a.getAttribute?.('href'),u.href);
+   if(id)ids.add(id);
+ }
+ // Title links take precedence: artwork can briefly lag playlist changes.
+ if(ids.size)return [...ids];
+ for(const el of document.querySelectorAll('#movie_player .ytp-cued-thumbnail-overlay-image,#movie_player video[poster]')){
+   if(!el.getAttribute)continue;
+   if(el.closest?.('[hidden],[aria-hidden="true"]'))continue;
+   const poster=el.getAttribute('poster');
+   const style=el.style?.backgroundImage||'';
+   for(const raw of [poster,...[...style.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map(m=>m[1])]){
+     if(!raw)continue;const id=publicPlayerId(raw,u.href,true);if(id)ids.add(id);
+   }
  }
  return [...ids];
 }

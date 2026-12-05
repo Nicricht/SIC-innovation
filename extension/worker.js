@@ -54,49 +54,57 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 });
 
 
-// Inspect only the requesting Innovacien tab and its current committed player frames.
+// Inspect only the requesting Innovacien tab and its current player frames.
+function playerFrame(frame){
+ if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')return null;
+ try{
+   const u=new URL(frame.url);
+   if(u.protocol!=='https:'||u.username||u.password||u.port||!['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname))return null;
+   const match=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
+   if(match)return {id:match[1]};
+   if(/^\/embed\/?$/.test(u.pathname)||/^\/embed\/(?:videoseries|live_stream)\/?$/.test(u.pathname))return {dynamic:true};
+ }catch{}
+ return null;
+}
 function frameVideo(frames,courseUrl){
  const top=frames.find(f=>f.frameId===0);
  if(!top||top.url!==courseUrl)return {error:'CLASS_CHANGED'};
  const ids=new Set();
- for(const frame of frames){
-   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')continue;
-   try{
-     const u=new URL(frame.url);
-     if(u.protocol!=='https:'||!['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname))continue;
-     const match=u.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
-     if(match)ids.add(match[1]);
-   }catch{}
- }
+ for(const frame of frames){const p=playerFrame(frame);if(p?.id)ids.add(p.id);}
  return {ids:[...ids]};
 }
-// Some iframe players load the video after navigating to /embed/ without an ID.
-// Ask only those frames for the normal YouTube player title link, never private APIs.
+// Resolve dynamic embeds from the normal player links and rendered poster.
+// Bind both frame identity and class route; no access to private endpoints.
 async function frameVideoWithUI(frames,courseUrl,tabId){
  const result=frameVideo(frames,courseUrl);
  if(result.error)return result;
- const pending=frames.filter(frame=>{
-   if(frame.frameId===0||frame.errorOccurred||frame.documentLifecycle&&frame.documentLifecycle!=='active')return false;
-   try{const u=new URL(frame.url);return u.protocol==='https:'&&['www.youtube.com','youtube.com','www.youtube-nocookie.com','youtube-nocookie.com','m.youtube.com'].includes(u.hostname)&&/^\/embed\/?$/.test(u.pathname);}catch{return false;}
- });
+ const pending=frames.filter(frame=>playerFrame(frame)?.dynamic);
  if(!pending.length)return result;
  const ids=new Set(result.ids);
  let unresolved=0;
- for(const frame of pending){
-   let r;
-   try{r=await chrome.tabs.sendMessage(tabId,{type:'sic-embed-id'},{frameId:frame.frameId});}catch{}
-   if(r?.url!==frame.url||!Array.isArray(r.ids)||!r.ids.length){unresolved++;continue;}
-   if(r.ids.some(id=>typeof id!=='string'||!/^[-\w]{11}$/.test(id))){unresolved++;continue;}
+ const replies=await Promise.all(pending.map(async frame=>{
+   try{return await chrome.tabs.sendMessage(tabId,{type:'sic-embed-id'},{frameId:frame.frameId});}catch{return null;}
+ }));
+ for(let i=0;i<pending.length;i++){
+   const frame=pending[i],r=replies[i];
+   if(r?.url!==frame.url||!Array.isArray(r.ids)||!r.ids.length||r.ids.some(id=>typeof id!=='string'||!/^[-\w]{11}$/.test(id))){unresolved++;continue;}
    for(const id of r.ids)ids.add(id);
  }
  const latest=await chrome.webNavigation.getAllFrames({tabId});
  if(!latest?.some(f=>f.frameId===0&&f.url===courseUrl))return {error:'CLASS_CHANGED'};
- if(pending.some(f=>!latest.some(n=>n.frameId===f.frameId&&n.url===f.url&&(!f.documentId||n.documentId===f.documentId))))return {ids:[],unresolved:1};
+ const before=frames.filter(f=>playerFrame(f)),after=latest.filter(f=>playerFrame(f));
+ if(before.length!==after.length||before.some(f=>!after.some(n=>n.frameId===f.frameId&&n.url===f.url&&(!f.documentId||n.documentId===f.documentId))))return {ids:[],unresolved:1};
  return {ids:[...ids],unresolved};
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
- const tabId=source(s);
- if(m?.type!=='sic-player-frames'||tabId===null||s.frameId!==0||m.url!==s.tab.url)return;
+ if(m?.type!=='sic-player-frames'||s.id!==chrome.runtime.id||s.frameId!==0||!Number.isInteger(s.tab?.id))return;
+ // sender.url describes the actual content-script document. tab.url can
+ // temporarily lag SPA navigation; validate the committed frames separately.
+ let senderUrl;
+ try{senderUrl=new URL(s.url||s.tab.url);}catch{return;}
+ if(senderUrl.origin!=='https://innovacien.com'||!senderUrl.pathname.startsWith('/cursos/'))return;
+ if(m.url!==senderUrl.href){reply({error:'CLASS_CHANGED'});return;}
+ const tabId=s.tab.id;
  (async()=>{
    try{
      const frames=await chrome.webNavigation.getAllFrames({tabId});

@@ -41,19 +41,20 @@
   }
   // The outer Flutter document may expose only a wrapper iframe. Reuse the
   // worker's route-bound inspection of committed YouTube frames and title links.
-  async function embeddedCandidate({send,route,valid,wait}){
+  async function embeddedCandidate({send,route,valid,wait,onDiagnostic=()=>{}}){
     let previous=null,stable=0;
-    for(let i=0;i<8;i++){
+    for(let i=0;i<20;i++){
       if(!valid())return null;
       let result;
-      try{result=await send({type:'sic-player-frames',url:route});}catch{return null;}
-      if(!valid()||result?.error==='CLASS_CHANGED')return null;
+      try{result=await send({type:'sic-player-frames',url:route});}catch{result={error:'FRAME_ACCESS_UNAVAILABLE'};}
+      if(!valid()||result?.error==='CLASS_CHANGED'){onDiagnostic('CLASS_CHANGED');return null;}
       const ids=Array.isArray(result?.ids)?[...new Set(result.ids)]:[];
+      onDiagnostic(result?.error||(!result?'NO_RESPONSE':ids.length>1?'AMBIGUOUS':result.unresolved?'WAITING_PLAYER':ids.length===1?'CONFIRMING':'NO_FRAME'));
       if(!result?.error&&!result?.unresolved&&ids.length===1&&typeof ids[0]==='string'&&/^[A-Za-z0-9_-]{11}$/.test(ids[0])){
         stable=ids[0]===previous?stable+1:1;previous=ids[0];
         if(stable>=3)return {id:previous,sources:['frame:link']};
       }else{previous=null;stable=0;}
-      if(i<7)await wait(500);
+      if(i<19)await wait(500);
     }
     return null;
   }
@@ -326,13 +327,26 @@
     discovering=true;setBusy(true);
     panel.hidden=false;
     const info=doc.createElement('p');info.textContent='Buscando el video dentro del reproductor de YouTube…';panel.append(info);onStatus(info.textContent,'opening');
-    let item=null;
-    try{item=await embeddedCandidate({send,route:expectedRoute,valid:()=>loc.href===expectedRoute,wait});}
+    let item=null,diagnostic='NO_FRAME';
+    try{item=await embeddedCandidate({send,route:expectedRoute,valid:()=>loc.href===expectedRoute,wait,onDiagnostic:d=>{diagnostic=d;}});}
     catch{}
     finally{discovering=false;setBusy(false);}
     if(loc.href!==expectedRoute)return;
     if(item){void launch(item,expectedRoute);return;}
-    info.textContent='No se confirmó un video único en el reproductor. Comprueba el título o abre el video en YouTube.';onStatus(info.textContent,'error');
+    const messages={NO_FRAME:'No se encontró un marco de YouTube activo.',WAITING_PLAYER:'YouTube no expuso todavía el enlace del video.',AMBIGUOUS:'Se detectaron varios videos; no se seleccionará uno incorrecto.',CLASS_CHANGED:'Cambió la ruta de la clase durante la búsqueda.',FRAME_ACCESS_UNAVAILABLE:'Chrome no permitió inspeccionar los marcos del reproductor.',NO_RESPONSE:'El detector no respondió.',CONFIRMING:'El identificador del video no se mantuvo estable.'};
+    info.textContent=(messages[diagnostic]||'No se confirmó el video.')+' Código: '+diagnostic+'.';onStatus(info.textContent,'error');
+    // A manually opened public video link is an explicit, route-bound fallback.
+    if(library){
+      const input=doc.createElement('input');input.placeholder='Enlace del video de YouTube';input.type='url';input.style.width='95%';
+      const retry=doc.createElement('button');retry.textContent='Guardar video del enlace';
+      retry.addEventListener('click',()=>{
+        if(loc.href!==expectedRoute||launching||!canLaunch())return;
+        const hit=parse(input.value,expectedRoute);
+        if(!hit||hit.kind!=='link'){onStatus('Enlace de YouTube no válido.','error');return;}
+        void launch({id:hit.id,sources:['manual:link']},expectedRoute);
+      });
+      panel.append(input,retry);
+    }
   }
   button.addEventListener('click',()=>{
     sync();if(launching||discovering||!canLaunch())return;

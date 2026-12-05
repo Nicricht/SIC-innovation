@@ -72,7 +72,7 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  if(path.startsWith('console/')){
  assert.ok(code.includes("if(!saved()?.uncertain)"));
  assert.ok(code.includes("$('consent').disabled=true"));}
- else {assert.match(code,/!prior\?\.uncertain&&!prior\?\.active/);assert.doesNotMatch(code,/async function runClass\(/);}
+ else {assert.match(code,/prior\?\.uncertain\|\|prior\?\.active\?'legacy-checkpoint'/);assert.match(code,/idle:!reason/);assert.doesNotMatch(code,/async function runClass\(/);}
 }
 console.log('Recovery tests: OK (both entrypoints)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -219,8 +219,14 @@
           await wait(1000);if(!valid())return;
           const state=await send({type:'sic-study-status',token:r.token});
           if(state?.status==='working')continue;
-          if(state?.status!=='stored')throw Error(state?.reason==='storage'?'No se pudo guardar en Chrome. Comprueba el espacio disponible.':'No se completó la captura de subtítulos.');
-          record=await library.get(expectedRoute,item.id);break;
+          // A successful durable write can survive loss of a worker reply.
+          record=await library.get(expectedRoute,item.id);
+          if(record)break;
+          if(state?.status!=='stored'){
+            const errors={storage:'No se pudo guardar en Chrome. Comprueba el espacio disponible.',identity:'Cambió la clase durante el guardado.',ticket:'La autorización de captura venció.',update:'Una actualización interrumpió el guardado.',capture:'YouTube no entregó subtítulos con cobertura suficiente.','exporter-version':'Exportador de YouTube desactualizado. Refresca SIC.',closed:'Se cerró la pestaña de YouTube.',unknown:'Se perdió la sesión del exportador. Vuelve a iniciar.'};
+            throw Error(errors[state?.reason||state?.status]||'No se completó la captura de subtítulos.');
+          }
+          break;
         }
         if(!record)throw Error('No se confirmó el guardado local.');
       }else msg.textContent='Recuperado de Chrome: no se repite la extracción.';

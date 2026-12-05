@@ -46,6 +46,10 @@ function readDuration(doc){
 }
 // The URL is authoritative for cancellation. YouTube's SPA can expose a stale,
 // empty or not-yet-mounted player while the requested video is loading.
+function studyTicket(hash){
+  const m=String(hash).match(/^#sic-(store|study)=([a-f0-9-]{36})$/i);
+  return m?{token:m[2],persist:m[1]==='store'}:null;
+}
 function videoState(href,playerId,expected){
   try{
     const u=new URL(href);
@@ -114,7 +118,7 @@ async function gatherStudy(doc,env){
   }
   throw Error('No se obtuvo una transcripción con cobertura suficiente. No se descargó un TXT incompleto.');
 }
-if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState,coverageDetails,readDuration};
+if(typeof module==='object'&&module.exports) module.exports={collectStudyRows,findTranscriptControl,coverage,gatherStudy,videoState,coverageDetails,readDuration,studyTicket};
 else if(location.hostname==='www.youtube.com'&&window===window.top){
   const button=document.createElement('button');
   button.textContent='SIC · Obtener transcripción TXT';
@@ -122,17 +126,19 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
   let running=false,autoStarted=false;
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const identity=id=>location.pathname==='/watch'&&new URL(location.href).searchParams.get('v')===id;
-  async function exportNow(id,token=null){
+  async function exportNow(id,token=null,storeOnly=false){
     if(running||!/^[-\w]{11}$/.test(id||''))return;
     running=true;button.disabled=true;button.textContent='SIC · Buscando transcripción…';
-    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null,persist=false,stored=false;
+    let granted=false,claimed=false,lastPing=0,requested=false,segments=0,gaps=0,studyAI=false,studyText=null,persist=false,stored=false,reason='capture';
     try{
       if(token){
+        reason='ticket';
         for(let i=0;i<10&&!claimed;i++){
-          const r=await chrome.runtime.sendMessage({type:'sic-study-claim',id,token});
+          const r=await chrome.runtime.sendMessage({type:'sic-study-claim',id,token,protocol:2});
           claimed=r?.ok===true;if(claimed){studyAI=r.studyAI===true||r.studyLocal===true;persist=r.persist===true;}else await wait(500);
         }
-        if(!claimed)throw Error('Autorización de descarga no disponible. Puedes iniciar el estudio nuevamente.');
+        if(!claimed)throw Error('Autorización de captura no disponible. Refresca SIC y vuelve a iniciar.');
+        if(storeOnly&&!persist){reason='exporter-version';throw Error('El exportador no confirmó el guardado local. No se descargará un TXT.');}
       }
       const valid=async()=>{
         if(!identity(id))throw Error('Cambió la dirección del video.');
@@ -150,12 +156,16 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
         }
         return null;
       };
+      reason='capture';
       const result=await gatherStudy(document,{valid,wait,scrollBox,duration:()=>readDuration(document)});
+      reason='update';
       const state=await chrome.runtime.sendMessage({type:'sic-study-export-begin'});
       if(state?.ok!==true)throw Error('Actualización en curso. Vuelve a intentar.');
       granted=true;
+      reason='identity';
       if(await valid()!=='ready')throw Error('El reproductor cambió antes de guardar. No se descargó el archivo.');
-      if(persist){
+      if(persist||storeOnly){
+        reason='storage';
         const saved=await chrome.runtime.sendMessage({type:'sic-study-done',id,token,saved:true,rows:result.rows,segments:result.rows.length,gaps:result.details.longGaps});
         if(!saved?.ok)throw Error('No se pudo guardar en Chrome. Comprueba el espacio o la clase.');
         stored=true;claimed=false;
@@ -170,7 +180,7 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
     }catch(e){button.textContent='SIC · Reintentar transcripción';button.title=e.message;button.textContent='SIC · '+e.message;}
     finally{
       if(granted)try{await chrome.runtime.sendMessage({type:'sic-study-export-end'});}catch{}
-      if(claimed)try{await chrome.runtime.sendMessage({type:'sic-study-done',id,token,requested,segments,gaps,...(studyText?{studyText}:{})});}catch{}
+      if(claimed)try{await chrome.runtime.sendMessage({type:'sic-study-done',id,token,requested,segments,gaps,reason,...(studyText?{studyText}:{})});}catch{}
       running=false;button.disabled=false;
     }
   }
@@ -178,8 +188,8 @@ else if(location.hostname==='www.youtube.com'&&window===window.top){
   const sync=()=>{
     if(location.pathname!=='/watch'){button.remove();return;}
     if(!button.isConnected)document.body.append(button);
-    const u=new URL(location.href),token=u.hash.match(/^#sic-study=([a-f0-9-]{36})$/i)?.[1];
-    if(token&&!autoStarted){autoStarted=true;void exportNow(u.searchParams.get('v'),token);}
+    const u=new URL(location.href),ticket=studyTicket(u.hash);
+    if(ticket&&!autoStarted){autoStarted=true;void exportNow(u.searchParams.get('v'),ticket.token,ticket.persist);}
   };
   document.addEventListener('yt-navigate-finish',sync);sync();
 }

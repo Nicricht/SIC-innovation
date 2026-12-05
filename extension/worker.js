@@ -261,7 +261,7 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
      tickets.set(token,t);
      void (async()=>{
        try{
-         const tab=await api.tabs.create({url:'https://www.youtube.com/watch?v='+t.id+'#sic-study='+token,active:!t.studyLocal});
+         const tab=await api.tabs.create({url:'https://www.youtube.com/watch?v='+t.id+(t.persist?'#sic-store=':'#sic-study=')+token,active:!t.studyLocal});
          if(!Number.isInteger(tab.id))throw Error('No tab');
          t.tab=tab.id;reply({ok:true,token});
        }catch{tickets.delete(token);reply({ok:false});}
@@ -273,6 +273,11 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
    if(!t||t.tab!==s.tab.id||t.id!==url.searchParams.get('v')||t.id!==m.id){reply({ok:false});return;}
    if(m.type==='sic-study-claim'){
      if(t.claimed){reply({ok:false});return;}
+     // A persistent ticket is never handed to the old TXT-only exporter.
+     if(t.persist&&(m.protocol!==2||url.hash!=='#sic-store='+m.token)){
+       outcomes.set(m.token,{source:t.source,route:t.route,result:{status:'error',reason:'exporter-version'},until:now()+120000});
+       tickets.delete(m.token);reply({ok:false});return;
+     }
      t.claimed=true;reply({ok:true,studyAI:t.studyAI,...(t.studyLocal?{studyLocal:true}:{}),...(t.persist?{persist:true}:{})});return;
    }
    if(!t.claimed){reply({ok:false});return;}
@@ -280,6 +285,11 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
      const segments=Number.isInteger(m.segments)&&m.segments>=4&&m.segments<=100000?m.segments:0;
      const gaps=Number.isInteger(m.gaps)&&m.gaps>=0&&m.gaps<=segments?m.gaps:0;
      if(t.persist){
+       if(m.saved!==true){
+         const reason=['capture','identity','ticket','update','storage','exporter-version'].includes(m.reason)?m.reason:'capture';
+         outcomes.set(m.token,{source:t.source,route:t.route,result:{status:'error',reason},until:now()+120000});
+         tickets.delete(m.token);reply({ok:true});return;
+       }
        if(t.saving){reply({ok:false});return;}
        t.saving=true;
        void (async()=>{
@@ -294,7 +304,7 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
              if(size>1000001)throw Error('Transcript too large');
            }
            const source=await api.tabs.get(t.source);
-           if(source.url!==t.route||tickets.get(m.token)!==t)throw Error('Changed class');
+           if(source.url!==t.route||tickets.get(m.token)!==t){result={status:'error',reason:'identity'};throw Error('Changed class');}
            const key='sic-library-v1:'+JSON.stringify([t.route,t.id]);
            const old=(await api.storage.local.get(key))[key];
            if(tickets.get(m.token)!==t)throw Error('Expired ticket');
@@ -304,7 +314,7 @@ function createStudyLaunch(api, nonce, canStart, now=()=>Date.now()){
            if(old&&JSON.stringify(old.rows)===JSON.stringify(rows)){record.revision=old.revision||record.revision;record.notes=old.notes||[];record.questions=old.questions||[];}
            await api.storage.local.set({[key]:record});
            result={status:'stored',segments,gaps};
-         }catch{result={status:'error',reason:'storage'};}
+         }catch{if(!result.reason)result={status:'error',reason:'storage'};}
          outcomes.set(m.token,{source:t.source,route:t.route,result,until:now()+120000});
          tickets.delete(m.token);reply({ok:result.status==='stored'});
        })();

@@ -125,6 +125,32 @@ assert.doesNotMatch(source,/id="testTrans"|id="consent"|id="dry"/);
  await library.patch(base,id,'r1',{notes:[result]});assert.equal((await library.list())[0].notes[0].query,'regresión logística');
  await assert.rejects(library.patch(base,id,'stale',{notes:[]}),/cambió/);
  assert.equal(await library.get(base+'?claseId=2',id),null);
+ // Independent storage: video failure preserves authorized synthetic practice.
+ const practiceRoute=base+'?claseId=99';
+ const practiceMemory={},practiceStorage={get:async k=>k===null?{...practiceMemory}:{[k]:practiceMemory[k]},set:async value=>Object.assign(practiceMemory,value)};
+ const practiceLibrary=createLibrary(practiceStorage);
+ await practiceLibrary.savePractice(practiceRoute,id,questions);
+ assert.equal(await practiceLibrary.get(practiceRoute,id),null,'practice-only must not suppress video retry');
+ assert.deepEqual((await practiceLibrary.list())[0].questions,questions);
+ assert.equal((await practiceLibrary.list())[0].practiceOnly,true);
+ await assert.rejects(practiceLibrary.savePractice(practiceRoute,id2,questions,()=>false),/permiso/);
+ assert.equal(await practiceLibrary.getPractice(practiceRoute,id2),null);
+ practiceMemory[libraryKey(practiceRoute,id)]={schema:1,route:practiceRoute,id,revision:'video',rows,segments:rows.length,gaps:0};
+ assert.deepEqual((await practiceLibrary.get(practiceRoute,id)).questions,questions);
+ assert.equal((await practiceLibrary.list()).length,1);
+ assert.deepEqual((await practiceLibrary.patch(practiceRoute,id,'video',{notes:[result]})).questions,questions);
+ assert.equal(practiceMemory[libraryKey(practiceRoute,id)].questions,undefined,'separate writes must not overwrite worker record');
+ // Exercise the actual one-click persistent path with a failed transcript launch.
+ const failMemory={},failLibrary=createLibrary({get:async k=>k===null?{...failMemory}:{[k]:failMemory[k]},set:async value=>Object.assign(failMemory,value)});
+ let captures=0,doneFail;
+ const failed=new Promise(resolve=>{doneFail=resolve;});
+ mount({button,panel,doc,perf,loc,library:failLibrary,allowQuiz:()=>true,
+   captureQuiz:async()=>{captures++;return questions;},send:async()=>({ok:false}),wait:async()=>{},
+   setBusy:v=>{if(!v)doneFail();},schedule:()=>{}});
+ clicks();await failed;
+ assert.equal(captures,1);
+ assert.deepEqual((await failLibrary.list())[0].questions,questions);
+ assert.equal((await failLibrary.list())[0].practiceOnly,true);
  let providerCalls=0,settled=null,probes=0,reserves=0;
  const endpoint='http://127.0.0.1:8765/analizar';
  const options={body:JSON.stringify({prompt:'test',max_completion_tokens:1500})};

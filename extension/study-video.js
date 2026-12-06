@@ -93,14 +93,43 @@
 
   const LIB_PREFIX='sic-library-v1:', PROMPT_VERSION=2, CONTEXT_LIMIT=3900;
   function libraryKey(route,id){return LIB_PREFIX+JSON.stringify([route,id]);}
+  const PRACTICE_PREFIX='sic-practice-v1:';
+  function practiceKey(route,id){return PRACTICE_PREFIX+JSON.stringify([route,id]);}
+  function withPractice(record,practice){return practice?{...record,questions:practice.questions}:record;}
+  function practiceOnly(practice){return {...practice,rows:[],segments:0,gaps:0,practiceOnly:true};}
   function createLibrary(storage){
     return {
-      async get(route,id){const k=libraryKey(route,id);return (await storage.get(k))[k]||null;},
-      async list(){const data=await storage.get(null);return Object.entries(data).filter(([k,r])=>k.startsWith(LIB_PREFIX)&&r?.schema===1&&Array.isArray(r.rows)).map(([,r])=>r).sort((a,b)=>a.route.localeCompare(b.route,'es',{numeric:true})||a.id.localeCompare(b.id));},
+      async getPractice(route,id){const k=practiceKey(route,id);return (await storage.get(k))[k]||null;},
+      async savePractice(route,id,questions,valid=()=>true){
+        if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+        if(!Array.isArray(questions)||!questions.length)throw Error('Sin preguntas verificadas.');
+        const k=practiceKey(route,id),record={schema:1,route,id,questions,savedAt:Date.now()};
+        if(!valid())throw Error('Cambió la clase o se retiró el permiso.');
+        await storage.set({[k]:record});
+        const confirmed=(await storage.get(k))[k];
+        if(JSON.stringify(confirmed?.questions)!==JSON.stringify(questions))throw Error('No se confirmó el guardado de práctica.');
+        return confirmed;
+      },
+      async get(route,id){
+        const k=libraryKey(route,id),r=(await storage.get(k))[k];
+        return r?withPractice(r,await this.getPractice(route,id)):null;
+      },
+      async list(){
+        const data=await storage.get(null),records=new Map();
+        for(const [k,r] of Object.entries(data)){
+          if(k.startsWith(LIB_PREFIX)&&r?.schema===1&&Array.isArray(r.rows))records.set(k,r);
+        }
+        for(const [k,r] of Object.entries(data)){
+          if(!k.startsWith(PRACTICE_PREFIX)||r?.schema!==1||!Array.isArray(r.questions)||!r.questions.length)continue;
+          const key=libraryKey(r.route,r.id);
+          records.set(key,records.has(key)?withPractice(records.get(key),r):practiceOnly(r));
+        }
+        return [...records.values()].sort((a,b)=>a.route.localeCompare(b.route,'es',{numeric:true})||a.id.localeCompare(b.id));
+      },
       async patch(route,id,revision,patch){
         const k=libraryKey(route,id),old=(await storage.get(k))[k];
         if(!old||old.revision!==revision)throw Error('La transcripción cambió. Vuelve a iniciar.');
-        const next={...old,...patch};await storage.set({[k]:next});return next;
+        const next={...old,...patch};await storage.set({[k]:next});return withPractice(next,await this.getPractice(route,id));
       }
     };
   }
@@ -221,14 +250,14 @@
     return {query,version:PROMPT_VERSION,model:MODEL,notes,usage,inputChars:prompt.length,originalChars:rows.reduce((n,r)=>n+r.text.length+1,0),contextChunks:context.selected,totalChunks:context.total,createdAt:Date.now()};
   }
   function recordText(record){
-    const lines=['SIC · Material de estudio','Clase: '+record.route,'Video: '+record.id,'Segmentos: '+record.segments+' · saltos largos: '+record.gaps,'','TRANSCRIPCIÓN',...record.rows.map(r=>'['+r.sec+'s] '+r.text)];
+    const lines=['SIC · Material de estudio','Clase: '+record.route,'Video: '+record.id,'Segmentos: '+record.segments+' · saltos largos: '+record.gaps,'',record.practiceOnly?'TRANSCRIPCIÓN PENDIENTE':'TRANSCRIPCIÓN',...record.rows.map(r=>'['+r.sec+'s] '+r.text)];
     if(record.questions?.length){lines.push('','PRÁCTICA / REVISIÓN AUTORIZADA',...record.questions.map(q=>q.n+'. '+q.pregunta+'\n'+q.opciones.map((o,i)=>(i+1)+'. '+o).join('\n')));}
     for(const n of record.notes||[]){lines.push('','APUNTES · '+(n.query||'visión general')+' (contexto parcial '+n.contextChunks+'/'+n.totalChunks+')',JSON.stringify(n.notes,null,2));}
     return lines.join('\n');
   }
   function showRecord(doc,panel,record){
     const details=doc.createElement('details'),summary=doc.createElement('summary'),pre=doc.createElement('pre');
-    summary.textContent='Ver material guardado · '+record.segments+' segmentos';pre.textContent=recordText(record);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:350px;overflow:auto';details.append(summary,pre);panel.append(details);
+    summary.textContent='Ver material guardado · '+record.segments+' segmentos · '+(record.questions?.length||0)+' preguntas';pre.textContent=recordText(record);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:350px;overflow:auto';details.append(summary,pre);panel.append(details);
     const exportButton=doc.createElement('button');exportButton.textContent='Descargar TXT (opcional)';
     exportButton.addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([recordText(record)],{type:'text/plain;charset=utf-8'}));const a=doc.createElement('a');a.href=url;a.download='SIC-'+record.id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});panel.append(exportButton);
   }
@@ -245,14 +274,25 @@
     const valid=()=>loc.href===expectedRoute;
     const quizAllowed=allowQuiz()===true&&typeof captureQuiz==='function';
     const aiAllowed=allowAI()===true;
-    let record=null,quizJob=null,quizResult=null;
+    let record=null,quizJob=null,practice=null;
     try{
       // One capture attempt per class. Capture is local and independent of
       // Groq; no automatic opening of an actual assessment.
       record=await library.get(expectedRoute,item.id);
       if(!valid())return;
       if(quizAllowed&&!record?.questions?.length){
-        quizJob=Promise.allSettled([Promise.resolve().then(()=>captureQuiz({valid:()=>valid()&&allowQuiz(),onProgress:t=>onStatus(t,'practice')}))]);
+        const validPractice=()=>valid()&&allowQuiz();
+        const practiceMsg=doc.createElement('p');practiceMsg.textContent='Comprobando práctica accesible…';panel.append(practiceMsg);
+        quizJob=(async()=>{
+          try{
+            practice=await library.getPractice(expectedRoute,item.id);
+            if(!practice){
+              const questions=await captureQuiz({valid:validPractice,onProgress:t=>{practiceMsg.textContent=t;}});
+              practice=await library.savePractice(expectedRoute,item.id,questions,validPractice);
+            }
+            if(valid())practiceMsg.textContent='Guardadas en Chrome: '+practice.questions.length+' preguntas de práctica.';
+          }catch(e){if(valid())practiceMsg.textContent='Práctica no guardada: '+e.message;}
+        })();
       }
       if(!record){
         msg.textContent='Abriendo YouTube; guardado automático en Chrome…';
@@ -276,8 +316,6 @@
       if(!valid())return;
       msg.textContent='Guardado en Chrome: '+record.segments+' segmentos'+(record.gaps?', '+record.gaps+' saltos largos':'')+'. Sin descargas automáticas.';
       onStatus(msg.textContent,'done');
-      if(quizJob){const [q]=await quizJob;quizJob=null;if(q.status==='fulfilled'&&Array.isArray(q.value)&&q.value.length&&valid()&&allowQuiz())quizResult=q.value;else onStatus('Transcripción guardada. Material de práctica no disponible.','practice');}
-      if(quizResult)record=await library.patch(expectedRoute,item.id,record.revision,{questions:quizResult});
       if(aiAllowed&&valid()&&allowAI()){
         const topic=String(query()).trim().slice(0,160);
         const cached=(record.notes||[]).find(n=>n.query===topic&&n.version===PROMPT_VERSION&&n.model===MODEL);
@@ -293,11 +331,18 @@
       }
     }catch(e){msg.textContent=e.message;onStatus(e.message,'error');}
     finally{
-      // Do not abandon an authorized local capture merely because video failed.
-      // Without a transcript there is no record to attach it to; report that
-      // limitation rather than claim it was saved.
-      if(quizJob){const [q]=await quizJob;if(valid()&&q.status==='fulfilled')onStatus('No se guardó la captura de práctica: falta la transcripción de esta clase.','error');}
-      if(valid()&&record)showRecord(doc,panel,record);
+      // The independent practice write never competes with the video worker's key.
+      if(quizJob)await quizJob;
+      if(valid()){
+        try{
+          const latest=await library.get(expectedRoute,item.id);
+          if(latest||record)showRecord(doc,panel,latest||record);
+          else {
+            const saved=practice||await library.getPractice(expectedRoute,item.id);
+            if(saved)showRecord(doc,panel,practiceOnly(saved));
+          }
+        }catch(e){onStatus('No se pudo recuperar el material local: '+e.message,'error');}
+      }
     }
   }
   async function launch(item,expectedRoute){

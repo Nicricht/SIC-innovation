@@ -55,6 +55,18 @@ for(const path of ['console/SIC_Prueba_Consola.js','extension/panel.js']){
  assert.equal(stable,'wide');assert.equal(frame,7);
  let changes=0;
  await assert.rejects(r.stableLayout({read:()=>String(changes++),wait:async()=>{},check:()=>{}},1000,1500),/sigue cambiando/);
+ if(path.startsWith('extension/')){
+   const make=(text,attrs={},extra={})=>({innerText:text,textContent:text,isConnected:true,getAttribute:key=>key==='role'?'button':attrs[key]||null,...extra});
+   const real=make(' Cuestionario ');
+   const start=make('Comenzar cuestionario');
+   const hidden=make('Cuestionario',{}, {hidden:true});
+   const disabled=make('Cuestionario',{'aria-disabled':'true'});
+   const invisible=e=>!e.hidden;
+   assert.equal(r.semanticButton([start,hidden,disabled,real],'Cuestionario',invisible),real);
+   assert.equal(r.semanticButton([start],'Cuestionario',invisible),null);
+   assert.equal(r.semanticButton([make('Otro',{'aria-label':'Cuestionario'})],'Cuestionario',invisible).innerText,'Otro');
+   assert.match(code,/if\(semanticStart\(\)\|\|visibleFind\('Comenzar cuestionario'\)\)throw Error/);
+ }
  assert.equal(r.numberedQuestion('2\nEn un ejemplo de prueba,\n¿qué se observa?'),true);
  assert.equal(r.quizSignal(['Cuestionario','Opción de pregunta anterior','2\nEn un ejemplo de prueba, ¿qué se observa?'],false,false,false,true),true);
  assert.equal(r.quizSignal(['Cuestionario','2\nEn un ejemplo de prueba, ¿qué se observa?'],true,false,false,true),false);

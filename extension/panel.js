@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.31';
+  const VERSION='0.4.32';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -28,7 +28,7 @@
   function checkpoint(raw,expectedClass){
     try{
       const c=typeof raw==='string'?JSON.parse(raw):raw;
-      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14','0.4.15','0.4.16','0.4.17','0.4.18','0.4.19','0.4.20','0.4.29',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
+      if(!c||!['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9','0.4.12','0.4.13','0.4.14','0.4.15','0.4.16','0.4.17','0.4.18','0.4.19','0.4.20','0.4.29','0.4.30','0.4.31',VERSION].includes(c.version)||c.classId!==expectedClass||!stages.has(c.stage)||!Number.isFinite(c.at)||Date.now()-c.at>86400000||c.at>Date.now()+60000)return null;
       return {version:VERSION,classId:c.classId,stage:c.stage,dry:c.dry===true,active:c.active===true,resumes:Math.max(0,Math.min(1,Number(c.resumes)||0)),uncertain:c.uncertain===true,at:c.at};
     }catch{return null;}
   }
@@ -48,6 +48,12 @@ async function enableSemantics({hasControls,placeholders,wait,check},limit=32){
 }
 
   
+// Flutter can expose a named semantic button through text rather than aria-label.
+function semanticButton(elements,name,visible){
+ const normalize=value=>String(value||'').replace(/\s+/g,' ').trim().toLowerCase();
+ const expected=normalize(name);
+ return Array.from(elements).find(e=>e.isConnected!==false&&e.getAttribute('role')==='button'&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled&&visible(e)&&[e.innerText,e.textContent,e.getAttribute('aria-label')].some(v=>normalize(v)===expected))||null;
+}
 function isQuestionText(raw){
  const t=String(raw||'').replace(/\s+/g,' ').trim();
  return t.length>=6&&t.length<1800&&/\?$/.test(t)&&!/^(?:clase|tarea|actividad|comentarios|cuestionario|mis cursos|volver|resultado|¿tienes dudas o quieres compartir)/i.test(t);
@@ -97,7 +103,7 @@ async function collapsePlayer({findMin,findShow,click,wait,check},attempts=3){
  return findMin()?'expanded':'unknown';
 }
 
- globalThis.SICRecovery={collapsePlayer,VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics,isQuestionText,numberedQuestion,quizSignal,overlapsQuiz,layoutError,canRecoverLayout,stableLayout};
+ globalThis.SICRecovery={collapsePlayer,VERSION,compareVersion,retryDelay,errorCode,checkpoint,canResume,canSubmit,event,enableSemantics,semanticButton,isQuestionText,numberedQuestion,quizSignal,overlapsQuiz,layoutError,canRecoverLayout,stableLayout};
 })();
 
 // SIC: versión de desarrollo para extensión Chrome.
@@ -435,15 +441,19 @@ async function scan(dir,visit,done){
  return qs();
 }
  check();
- const ready=await R.enableSemantics({hasControls:()=>!!(find('Cuestionario')||quizReady()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
+ const semanticTab=()=>R.semanticButton(all('flt-semantics[role="button"]'),'Cuestionario',visible);
+ const semanticStart=()=>R.semanticButton(all('flt-semantics[role="button"]'),'Comenzar cuestionario',visible);
+ const ready=await R.enableSemantics({hasControls:()=>!!(semanticTab()||find('Cuestionario')||quizReady()),placeholders:()=>all('flt-semantics-placeholder'),wait,check},40);
  if(!ready)throw Error('Flutter no expuso controles accesibles.');
- if(!quizReady()){
-   const tab=find('Cuestionario');
+ if(!quizReady()&&!semanticStart()&&!visibleFind('Comenzar cuestionario')){
+   const tab=semanticTab()||find('Cuestionario');
+   log('Abriendo pestaña Cuestionario…');
    if(!tab||!click(tab))throw Error('No se pudo abrir la pestaña Cuestionario.');
-   await until(()=>quizReady()||visibleFind('Comenzar cuestionario'),3000);
+   await until(()=>quizReady()||semanticStart()||visibleFind('Comenzar cuestionario'),6000);
  }
- // An unopened assessment may have a timer or limited attempts. Do not begin it.
- if(!quizReady())throw Error('No hay preguntas autorizadas ya accesibles; no se inicia una evaluación.');
+ // A closed assessment is not a read-only practice view. Keep its attempt untouched.
+ if(semanticStart()||visibleFind('Comenzar cuestionario'))throw Error('Pestaña Cuestionario abierta; se detectó Comenzar cuestionario. No se inició un intento.');
+ if(!quizReady())throw Error('No se confirmó una vista de práctica accesible.');
  await R.collapsePlayer({findMin:()=>find('Minimizar video')||find('Ocultar video'),findShow:()=>find('Mostrar video')||find('Maximizar video')||find('Expandir video'),click,wait,check});
  check();
  return await extract(null);

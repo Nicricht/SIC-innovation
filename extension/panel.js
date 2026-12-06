@@ -1,7 +1,7 @@
 // Reliability helpers: no remote execution, no course data in diagnostics.
 (()=>{
   'use strict';
-  const VERSION='0.4.30';
+  const VERSION='0.4.31';
   const stages=new Set(['idle','opening','extracting','video','transcript','analysis','selecting','submit-pending','result-confirmed','advancing','done','stopped','error']);
   const codes=new Set(['OK','STOP','NETWORK','RATE_LIMIT','AUTH','BAD_REQUEST','SERVER','UNKNOWN','EXTRACTION','VIDEO','TRANSCRIPT','SELECTION','SUBMIT_UNKNOWN','NAVIGATION','LAYOUT']);
   function compareVersion(a,b){
@@ -533,7 +533,7 @@ if(globalThis.SICStudyVideo){
    const panel=$('studyChoices');panel.replaceChildren();panel.hidden=false;
    try{
      const records=await library.list();
-     const info=document.createElement('p');info.textContent=records.length+' videos guardados en Chrome';panel.append(info);
+     const info=document.createElement('p');info.textContent=records.length+' registros guardados en Chrome';panel.append(info);
      for(const record of records){
        const label=document.createElement('p');
        label.textContent=(new URL(record.route).searchParams.get('claseId')||new URL(record.route).pathname)+' · '+record.id;
